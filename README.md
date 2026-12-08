@@ -1,5 +1,5 @@
 # TravelOS
-AI-native travel booking and distributed reservation platform. Phase 0 provides a local web preview, API health endpoints, and a PostgreSQL baseline.
+AI-native travel booking and distributed reservation platform. The local sandbox supports flight and hotel search, customer trip drafts, and operator-assigned workspaces for catalog, inventory and rate management.
 
 Start with [agent instructions](AGENTS.md). Read the five specifications below before implementation.
 
@@ -13,7 +13,11 @@ Install Docker with Compose v2. From the repository root, copy `.env.example` to
 docker compose up --build -d
 ```
 
-Open [TravelOS](http://127.0.0.1:3000). The API exposes [liveness](http://127.0.0.1:8080/health/live) and [readiness](http://127.0.0.1:8080/health/ready). Readiness requires a database connection and the baseline migration. The database has no published port. `docker compose down` stops the stack and preserves the database volume.
+Open [TravelOS](http://127.0.0.1:3000) and use the account link to register with synthetic details. Use the exact origin configured in `WEB_ORIGIN` when signing in. The Go API requires that origin for account changes. The API exposes [liveness](http://127.0.0.1:8080/health/live) and [readiness](http://127.0.0.1:8080/health/ready). Readiness requires the applied migrations. The database has no published port. `docker compose down` stops the stack and preserves the database volume.
+
+Customer accounts are self-service. In the local sandbox, an operator provisions partner workspaces in `public.partners` and assigns registered users through `public.memberships`. Admin access requires an operator to set `public.users.is_admin`.
+
+Run `make seed` after startup to populate simulated offers about 60 days ahead and open the marketplace home page. Use `make seed SEED_DATE=YYYY-MM-DD` to reproduce dataset v1 for a specific starting date. Repeating the same date leaves existing offers and inventory intact.
 
 ## Verify
 
@@ -25,7 +29,10 @@ Install the Node.js version from `.node-version` and the Go version from `servic
 | `npm --prefix apps/web run typecheck` | Next.js route types and TypeScript |
 | `make build` | Go and Next.js production builds |
 | `make migrate` | Apply the PostgreSQL baseline |
-| `make test-integration` | Apply the baseline twice and verify one migration record |
+| `make test-integration` | Apply the migrations twice and verify unchanged migration records |
+| `make test-identity` | Check registration, sessions, workspace guards and tenant isolation on a running disposable Compose stack |
+| `make test-catalog` | Seed a disposable running stack and verify partner mutations, public search, prices and availability |
+| `make test-trip` | Run the catalog checks, then verify tenant capacity and rates, trip revisions, and offer-to-draft integration on a disposable stack |
 | `make smoke` | Check the running web, API liveness and database readiness |
 
 The Makefile wraps the same commands used by the Phase 0 GitHub Actions workflow. On PowerShell without Make, run the commands in [Makefile](Makefile) individually.

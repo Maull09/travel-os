@@ -33,13 +33,15 @@ services:
       - ./services/core/migrations:/workspace/services/core/migrations:ro
       - ./tests/integration:/workspace/tests/integration:ro
     entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
-    command: ["-f", "/workspace/services/core/migrations/000001_baseline.sql"]
+    command: ["-f", "/workspace/services/core/migrations/apply.sql"]
 
   api:
     build:
       context: .
       dockerfile: services/core/Dockerfile
-    environment: *client-env
+    environment:
+      <<: *client-env
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:3000}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -50,6 +52,8 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    environment:
+      API_URL: http://api:8080
     ports:
       - "127.0.0.1:3000:3000"
 

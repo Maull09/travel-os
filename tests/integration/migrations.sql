@@ -1,20 +1,20 @@
-\ir ../../services/core/migrations/000001_baseline.sql
+\ir ../../services/core/migrations/apply.sql
 
 CREATE TEMP TABLE first_run AS
 SELECT version, applied_at FROM public.schema_migrations;
 
-\ir ../../services/core/migrations/000001_baseline.sql
+\ir ../../services/core/migrations/apply.sql
 
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM public.schema_migrations) <> 1
-        OR NOT EXISTS (
-            SELECT 1 FROM public.schema_migrations
-            JOIN first_run USING (version, applied_at)
-            WHERE version = 1
+    IF (SELECT array_agg(version ORDER BY version) FROM public.schema_migrations) IS DISTINCT FROM ARRAY[1, 2, 3, 4, 5, 6]::bigint[]
+        OR EXISTS (
+            SELECT version, applied_at FROM first_run
+            EXCEPT
+            SELECT version, applied_at FROM public.schema_migrations
         )
     THEN
-        RAISE EXCEPTION 'baseline must be recorded once and retain its timestamp on rerun';
+        RAISE EXCEPTION 'migrations must be recorded once and retain their timestamps on rerun';
     END IF;
 END;
 $$;

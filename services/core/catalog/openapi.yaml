@@ -1,0 +1,299 @@
+openapi: 3.1.0
+info:
+  title: TravelOS Marketplace API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /destinations:
+    get:
+      summary: List known airports and discovery destinations
+      responses:
+        '200':
+          description: Destination codes, city names, timezones, and published discovery flags
+  /flights:
+    get:
+      summary: Search published flights by departure airport local date
+      parameters:
+        - {in: query, name: origin, required: true, schema: {type: string, pattern: '^[A-Z]{3}$'}}
+        - {in: query, name: destination, required: true, schema: {type: string, pattern: '^[A-Z]{3}$'}}
+        - {in: query, name: departure_date, required: true, schema: {type: string, format: date}}
+        - {in: query, name: adults, schema: {type: integer, minimum: 1, maximum: 9, default: 1}}
+        - {in: query, name: cabin, schema: {enum: [economy, premium_economy, business, first], default: economy}}
+        - {in: query, name: airline, schema: {type: string, maxLength: 100}}
+        - {in: query, name: stops, schema: {type: integer, minimum: 0, maximum: 2, default: 2}}
+        - {in: query, name: depart_after, schema: {type: integer, minimum: 0, maximum: 23, default: 0}}
+        - {in: query, name: depart_before, schema: {type: integer, minimum: 1, maximum: 24, default: 24}}
+        - {in: query, name: sort, schema: {enum: [price, departure, duration], default: price}}
+        - {$ref: '#/components/parameters/MinPrice'}
+        - {$ref: '#/components/parameters/MaxPrice'}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /hotels:
+    get:
+      summary: Search published hotel room types available for the entire stay
+      parameters:
+        - {in: query, name: destination, required: true, schema: {type: string, pattern: '^[A-Z]{3}$'}}
+        - {in: query, name: check_in, required: true, schema: {type: string, format: date}}
+        - {in: query, name: check_out, required: true, schema: {type: string, format: date}}
+        - {in: query, name: guests, schema: {type: integer, minimum: 1, maximum: 24, default: 2}}
+        - {in: query, name: rooms, schema: {type: integer, minimum: 1, maximum: 8, default: 1}}
+        - {in: query, name: amenity, schema: {type: array, maxItems: 4, items: {enum: [wifi, pool, breakfast, parking]}}}
+        - {in: query, name: room, schema: {type: string, maxLength: 100}}
+        - {in: query, name: sort, schema: {enum: [price, name], default: price}}
+        - {$ref: '#/components/parameters/MinPrice'}
+        - {$ref: '#/components/parameters/MaxPrice'}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /offers/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Offer'}
+    get:
+      summary: Revalidate a published offer
+      description: Flights accept cabin and adults. Hotels require check_in and check_out and accept guests and rooms.
+      responses:
+        '200': {description: Available flight fare or array of available hotel room types}
+        '404': {description: Unavailable or unpublished offer}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /offers/{id}/overview:
+    parameters:
+      - {$ref: '#/components/parameters/Offer'}
+    get:
+      summary: Read the identifying details and fare choices of a published offer
+      responses:
+        '200': {description: Offer kind, label, location and available fare-class identifiers}
+        '404': {description: Missing or unpublished offer}
+  /partners/{partner}/catalog:
+    parameters:
+      - {$ref: '#/components/parameters/Partner'}
+    get:
+      summary: List catalog offers owned by the partner
+      security: [{session: []}]
+      responses:
+        '200': {description: Up to 100 owned offer IDs, kinds, states and versions}
+        '401': {description: Invalid or missing session}
+        '404': {description: Missing partner or membership}
+    post:
+      summary: Create a draft with a flight fare or one hotel room type and nightly inventory
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        $ref: '#/components/requestBodies/Draft'
+      responses:
+        '201': {description: Draft ID, kind, state and version}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /partners/{partner}/catalog/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Partner'}
+      - {$ref: '#/components/parameters/Offer'}
+    get:
+      summary: Read a tenant-owned offer and its editable draft fields
+      security: [{session: []}]
+      responses:
+        '200': {description: Catalog offer version and flight or hotel draft fields}
+        '404': {description: Missing membership or foreign offer}
+    put:
+      summary: Replace an owned draft with the expected version
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        $ref: '#/components/requestBodies/Draft'
+      responses:
+        '200': {description: Updated draft ID, kind, state and new version}
+        '404': {description: Missing or foreign offer}
+        '409': {description: Stale version or offer is outside draft state}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /partners/{partner}/availability:
+    parameters: [{$ref: '#/components/parameters/Partner'}]
+    get:
+      summary: List own flight fare or room-night capacity on a local date
+      security: [{session: []}]
+      parameters:
+        - {in: query, name: date, required: true, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Tenant rows with capacity, held, sold and optimistic version}
+    patch:
+      summary: Update capacity while preserving held and sold inventory
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [offer, variant, date, capacity, version]
+              properties:
+                offer: {type: string, format: uuid}
+                variant: {type: string, description: Cabin code or hotel room UUID}
+                date: {type: string, format: date}
+                capacity: {type: integer, minimum: 1, maximum: 10000}
+                version: {type: integer, minimum: 1}
+      responses:
+        '200': {description: New version}
+        '404': {description: Missing or foreign inventory}
+        '409': {description: Stale inventory version}
+        '422': {description: Invalid capacity, including below held plus sold}
+  /partners/{partner}/rate-targets:
+    parameters: [{$ref: '#/components/parameters/Partner'}]
+    get:
+      summary: List eligible fares and rooms of the tenant's published offers
+      security: [{session: []}]
+      responses:
+        '200': {description: Offer ID, variant and label for each eligible target}
+  /partners/{partner}/rates:
+    parameters: [{$ref: '#/components/parameters/Partner'}]
+    get:
+      summary: List tenant-owned rate periods
+      security: [{session: []}]
+      responses:
+        '200': {description: Rates with exclusive local end dates, archived status and version}
+    post:
+      summary: Schedule a future fare or rate override
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Rate'}
+      responses:
+        '201': {description: New rate ID and version}
+        '409': {description: Overlapping rate period}
+  /partners/{partner}/rates/{rate}:
+    parameters:
+      - {$ref: '#/components/parameters/Partner'}
+      - {in: path, name: rate, required: true, schema: {type: string, format: uuid}}
+    put:
+      summary: Update an owned future rate using its current version
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Rate'}
+      responses:
+        '200': {description: Rate ID and new version}
+        '409': {description: Overlap, stale version, or rate already effective}
+  /partners/{partner}/rates/{rate}/archive:
+    parameters:
+      - {$ref: '#/components/parameters/Partner'}
+      - {in: path, name: rate, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Archive an owned future rate
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 1}
+      responses:
+        '200': {description: New version}
+        '409': {description: Stale version or rate already effective}
+  /partners/{partner}/catalog/{id}/{action}:
+    parameters:
+      - {$ref: '#/components/parameters/Partner'}
+      - {$ref: '#/components/parameters/Offer'}
+      - {in: path, name: action, required: true, schema: {enum: [publish, archive]}}
+    post:
+      summary: Publish or archive an owned offer
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Offer ID, kind, new state and new version}
+        '404': {description: Missing or foreign offer}
+        '409': {description: Stale version, incompatible state or no publishable future inventory}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: travelos_session}
+  parameters:
+    Partner: {in: path, name: partner, required: true, schema: {type: string, format: uuid}}
+    Offer: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    Origin: {in: header, name: Origin, required: true, schema: {type: string, format: uri}}
+    MinPrice: {in: query, name: min_price, schema: {type: integer, minimum: 0, maximum: 1000000000}}
+    MaxPrice: {in: query, name: max_price, schema: {type: integer, minimum: 1, maximum: 1000000000}}
+    Cursor: {in: query, name: cursor, schema: {type: integer, minimum: 0, maximum: 1200}}
+    Limit: {in: query, name: limit, schema: {type: integer, minimum: 6, maximum: 60, default: 6}}
+  responses:
+    Page:
+      description: Deterministically ordered results with items and a nullable nextCursor
+    Invalid:
+      description: Invalid parameters or catalog constraints violated
+  requestBodies:
+    Rate:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [begins, ends, priceIDR, terms]
+            properties:
+              offer: {type: string, format: uuid, description: Required on creation}
+              variant: {type: string, description: Required on creation}
+              begins: {type: string, format: date}
+              ends: {type: string, format: date}
+              priceIDR: {type: integer, minimum: 1, maximum: 1000000000}
+              terms: {type: string, minLength: 1, maxLength: 1000}
+              version: {type: integer, minimum: 1, description: Required when updating}
+    Draft:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            oneOf:
+              - required: [flight]
+              - required: [hotel]
+            properties:
+              version: {type: integer, minimum: 1}
+              flight:
+                type: object
+                additionalProperties: false
+                required: [number, origin, destination, departure, arrival, cabin, priceIDR, capacity]
+                properties:
+                  number: {type: string}
+                  origin: {type: string}
+                  destination: {type: string}
+                  departure: {type: string, format: date-time}
+                  arrival: {type: string, format: date-time}
+                  stops: {type: integer, minimum: 0, maximum: 2}
+                  cabin: {enum: [economy, premium_economy, business, first]}
+                  priceIDR: {type: integer, minimum: 1, maximum: 1000000000}
+                  capacity: {type: integer, minimum: 1, maximum: 10000}
+              hotel:
+                type: object
+                additionalProperties: false
+                required: [name, destination, address, timezone, room, occupancy, priceIDR, terms, from, until, capacity]
+                properties:
+                  name: {type: string}
+                  destination: {type: string}
+                  address: {type: string}
+                  timezone: {type: string}
+                  amenities: {type: array, items: {enum: [wifi, pool, breakfast, parking]}}
+                  room: {type: string}
+                  occupancy: {type: integer, minimum: 1, maximum: 12}
+                  priceIDR: {type: integer, minimum: 1, maximum: 1000000000}
+                  terms: {type: string}
+                  from: {type: string, format: date}
+                  until: {type: string, format: date}
+                  capacity: {type: integer, minimum: 1, maximum: 10000}

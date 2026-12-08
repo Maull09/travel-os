@@ -20,9 +20,18 @@ MVP ends at phase 2. Portfolio release target: phases 0-4 plus basic container d
 
 ## Implementation backlog
 
-Dependencies refer to task IDs. Complete acceptance checks before marking done. Read linked specifications before implementing.
+Each checkbox is an independent implementation task. Work on dependency-ready tasks; phase headings organize delivery, not task hierarchy. Optional experiments may be deferred explicitly. Read relevant specifications before implementation. Hide or explicitly disable controls whose dependencies are unfinished.
 
-### Phase 0: Foundation
+
+### Definition of done
+
+- Scope: implement only the named behavior and its required contracts; preserve existing functionality.
+- UI: follow design.md page specification including all named controls, validation, loading/empty/error/success/disabled states, keyboard focus and responsive layout. Verify at desktop and mobile widths when applicable.
+- Backend: validate input, authorization, ownership, transaction boundaries and idempotency as applicable; use authoritative records.
+- Verification: run focused unit/integration checks and browser E2E for user journeys; record actual commands/results. If a gate cannot run, keep task pending and record blocker.
+- Update only affected source-of-truth documents; check off a task only after its acceptance checks pass.
+
+## Phase 0: Foundation
 
 - [x] **TSK-001: Inspect repository, toolchains and existing changes**
   - Depends on: None.
@@ -45,54 +54,339 @@ Dependencies refer to task IDs. Complete acceptance checks before marking done. 
   - Acceptance and verification: CI runs actual checks and fails on test failure.
   - Verified: `make lint test build`, TypeScript, PostgreSQL integration and Compose smoke passed locally. A deliberate failing test propagated a nonzero exit in the isolated verification copy. [GitHub Actions passed for baseline 51bf152](https://github.com/Maull09/travel-os/actions/runs/48021722477).
 
-### Phase 1: marketplace
-- [ ] TSK-010 (005): Identity, roles, partner membership. Accept: cross-tenant tests deny access. [security](architecture.md#security-and-privacy)
-- [ ] TSK-011 (010): Flight/hotel catalog and inventory schema. Accept: constraints and valid seeded data. [domain](architecture.md#domain-model)
-- [ ] TSK-012 (011): Seeded generator and search APIs. Accept: date/occupancy/filter tests and pagination. [search-data-ml](architecture.md#search-and-synthetic-data)
-- [ ] TSK-013 (012): Customer search/results and partner calendar. Accept: loading/error/empty states and tenant-scoped edits. [design](design.md)
-- [ ] TSK-014 (013): Trip drafts and revision control. Accept: stale edit rejected; ownership enforced. [api](architecture.md#rest-api-contract-proposed)
+## Phase 1: Marketplace
 
-### Phase 2: transactional MVP
-- [ ] TSK-020 (014): Pricing, immutable quote and approval. Accept: tampered/expired quote rejected.
-- [ ] TSK-021 (020): Atomic flight and multi-night hotel holds. Accept: T01/T02.
-- [ ] TSK-022 (021): Booking state machine, expiry worker, idempotency. Accept: T03/T04/T05.
-- [ ] TSK-023 (022): Payment simulator and reconciliation. Accept: T06/T07.
-- [ ] TSK-024 (023): Shared checkout and confirmation UI/voucher. Accept: successful end-to-end booking; no premature success.
-- [ ] TSK-025 (024): Cancellation/refund and admin reconciliation. Accept: T15 and audit trail.
-- [ ] TSK-026 (025): MVP regression suite and security review. Accept: phase 2 exit gate. Read [booking](architecture.md#booking-and-payment-engineering), [testing](architecture.md#testing-and-acceptance).
+- [x] **TSK-006: Identity schema, sessions and password handling**
+  - Depends on: TSK-003, TSK-004, TSK-005.
+  - Acceptance and verification: Session expiry, invalid credentials and logout tested.
+  - Verified: PostgreSQL integration rejects expired and logged-out sessions and returns the same error for an unknown email and a wrong password.
+- [x] **TSK-007: Role and tenant authorization middleware**
+  - Depends on: TSK-006.
+  - Acceptance and verification: Direct URL/API access denied across roles and tenants.
+  - Verified: Integration tests verified partner and admin route guards, cross-tenant API denial, and tenant ownership on catalog mutations.
+- [x] **TSK-008: /register**
+  - Depends on: TSK-007.
+  - Acceptance and verification: Email/password, show password, create account, switch form; reject role injection and unsafe duplicate disclosure.
+  - Verified: Browser registration and password visibility passed. API tests verified identical registration acknowledgments and rejection of injected roles.
+- [x] **TSK-009: /login**
+  - Depends on: TSK-007.
+  - Acceptance and verification: Sign in, show password, switch form; safe return path preserves search; generic credential error.
+  - Verified: Browser login returned to the exact hotel search URL. Integration tests verified generic errors and rejection of an external return destination.
+- [x] **TSK-010: /account**
+  - Depends on: TSK-009.
+  - Acceptance and verification: Profile save, workspace switch, sign out; only authorized memberships; session expiry redirects.
+  - Verified: Browser verified profile save, authorized workspace navigation, and sign-out. An expired session redirected to login in integration testing.
+- [x] **TSK-011: Flight catalog and fare inventory schema**
+  - Depends on: TSK-006, TSK-007, TSK-008, TSK-009, TSK-010.
+  - Acceptance and verification: Valid schedule/timezone and capacity constraints; invalid rows rejected.
+  - Verified: PostgreSQL tests accepted a valid schedule and fare, and rejected invalid timezones, arrival times, and oversold capacity.
+- [x] **TSK-012: Hotel property, room, rate and nightly inventory schema**
+  - Depends on: TSK-011.
+  - Acceptance and verification: Occupancy and local-date constraints tested.
+  - Verified: PostgreSQL tests accepted valid nightly inventory and rejected invalid occupancy, non-finite stay dates, and oversold capacity.
+- [x] **TSK-013: Tenant catalog, publish/archive and versioned mutation APIs**
+  - Depends on: TSK-012.
+  - Acceptance and verification: Only valid offers publish; archive preserves confirmed records; foreign tenant denied.
+  - Verified: Integration verified validation, membership and version checks, publish visibility, and archive preserving catalog and inventory rows.
+- [x] **TSK-014: Deterministic synthetic seed generator**
+  - Depends on: TSK-011, TSK-012, TSK-013.
+  - Acceptance and verification: Repeatable dataset with documented seed; no real PII.
+  - Verified: A fresh PostgreSQL database accepted dataset v1. Repeating the same date inserted zero additional records.
+- [x] **TSK-015: Flight search and offer detail API**
+  - Depends on: TSK-014.
+  - Acceptance and verification: Dates, route, cabin, stops, price, sort and pagination validated.
+  - Verified: Integration covered invalid dates and routes, departure-window and cabin filters, fare sort and pagination, and revalidation of offer capacity.
+- [x] **TSK-016: Hotel search and offer detail API**
+  - Depends on: TSK-014.
+  - Acceptance and verification: All-night availability, occupancy, filters, sort and pagination validated.
+  - Verified: Integration verified price totals, amenities, occupancy, pagination, and rejection when a requested night has no inventory.
+- [x] **TSK-017: Shared application shell and design tokens**
+  - Depends on: TSK-014, TSK-015, TSK-016, TSK-006, TSK-007, TSK-008, TSK-009, TSK-010.
+  - Acceptance and verification: Burgundy/Champagne, Playfair/Manrope, responsive nav, keyboard focus and role guards.
+  - Verified: Desktop and 320px browser flows passed. Integration verified guards for private account and workspace routes.
+- [x] **TSK-018: /**
+  - Depends on: TSK-017.
+  - Acceptance and verification: Flight/hotel tabs, search forms, destination prefill, sign in; invalid dates blocked; empty seed hides cards.
+  - Verified: Browser verified seeded destination prefill and invalid-search handling. A fresh startup hid destination cards before seeding.
+- [x] **TSK-019: /flights**
+  - Depends on: TSK-018.
+  - Acceptance and verification: Swap airports, search, filters, sort, pagination, outbound/return selection; URL state and stale selection tested.
+  - Verified: Browser verified airport swap, progressive results, outbound and return selection, and stale fare handling. API tests verified filtering and sorting.
+- [x] **TSK-020: /hotels**
+  - Depends on: TSK-018.
+  - Acceptance and verification: Search dates/guests/rooms, filters, sort, view rooms, load more; nightly/total price and empty state tested.
+  - Verified: Browser verified View rooms, Load more, filters and empty feedback. API tests verified nightly and stay totals, date validation, and all-night availability.
+- [x] **TSK-021: /offers/[id]**
+  - Depends on: TSK-019, TSK-020.
+  - Acceptance and verification: Flight timeline or hotel rooms, terms, select fare/room, back, sign in; unavailable offer cannot add; draft action enabled by TSK-031.
+  - Verified: Browser and API verified flight and hotel details, fare and room selection, unavailable states, and sign-in return with the search context.
+- [x] **TSK-022: /partner/catalog**
+  - Depends on: TSK-017, TSK-011, TSK-012, TSK-013.
+  - Acceptance and verification: Own offers, search/filter, create/edit links, publish/archive confirmation; foreign tenant denied.
+  - Verified: Partner browser verified catalog navigation, filtering, publish and archive confirmations. Integration rejected foreign catalog access.
+- [x] **TSK-023: /partner/catalog/new**
+  - Depends on: TSK-022.
+  - Acceptance and verification: Flight/hotel forms, save draft, validate, publish, cancel; invalid capacity/time/price rejected.
+  - Verified: Browser verified airline and hotel forms, including local schedule validation and save/publish. PostgreSQL and API validation rejected invalid values.
+- [x] **TSK-024: /partner/catalog/[id]**
+  - Depends on: TSK-023.
+  - Acceptance and verification: Edit, save, publish, archive, unsaved changes warning; stale version reload.
+  - Verified: Browser verified editing and the discard warning. Integration rejected stale versions and checked archive visibility.
+- [x] **TSK-025: /partner/availability**
+  - Depends on: TSK-024.
+  - Acceptance and verification: Date navigation, select row, edit capacity, save/cancel; reject below held+sold; local dates and conflict tested.
+  - Verified: Browser saved capacity for a selected local date. Integration rejected a reduction below held plus sold, stale writes, and foreign inventory.
+- [x] **TSK-026: /partner/rates**
+  - Depends on: TSK-024.
+  - Acceptance and verification: Create/edit/save/archive future rate, filter; integer IDR, overlap validation, historical quote unchanged.
+  - Verified: Browser verified future rate creation, edit and archive. Integration verified overlap rejection, per-night seasonal prices, and preservation of saved trip estimates. Quote issuance belongs to Phase 2.
+- [x] **TSK-027: /partner**
+  - Depends on: TSK-025, TSK-026.
+  - Acceptance and verification: Tenant-scoped offer/availability overview and navigation; reservation link enabled by TSK-048; no fabricated counts.
+  - Verified: Browser verified the authorized overview and links to catalog, calendar and rates. The overview reads published offers, calendar inventory and recent catalog updates.
+- [x] **TSK-028: Owned trip CRUD and revision API**
+  - Depends on: TSK-017, TSK-018, TSK-019, TSK-020, TSK-021, TSK-022, TSK-023, TSK-024, TSK-025, TSK-026, TSK-027.
+  - Acceptance and verification: Create/list/rename/delete and item mutation; foreign owner denied; stale revision rejected.
+  - Verified: PostgreSQL integration verified owned draft and item mutations and rejected foreign access, stale revisions, and client-supplied prices.
+- [x] **TSK-029: /trips**
+  - Depends on: TSK-028.
+  - Acceptance and verification: New/open/rename/delete with confirmation; empty state; delete does not cancel booking.
+  - Verified: Browser verified opening and renaming a draft, deletion confirmation, and the resulting empty state. Draft deletion only removes draft data.
+- [x] **TSK-030: /trips/[id]**
+  - Depends on: TSK-029.
+  - Acceptance and verification: Title, traveler count, timeline, add/replace/remove/save, estimate and conflicts; incomplete draft cannot checkout.
+  - Verified: Browser verified traveler edits, timeline, add/replace/remove and an itemized estimate at 320px. Checkout remains disabled until its implementation task.
+- [x] **TSK-031: Offer-to-trip integration**
+  - Depends on: TSK-030.
+  - Acceptance and verification: Existing/new draft selector, guest login return, availability recheck; no hold created.
+  - Verified: Browser added flight and hotel offers to new and existing drafts after sign-in. Integration verified availability rechecks, atomic failure and unchanged inventory hold counts.
 
-### Phase 3: distributed workflows
-- [ ] TSK-030 (026): Transactional outbox and deduplicated worker. Accept: T09. [events](architecture.md#events-and-asynchronous-processing)
-- [ ] TSK-031 (030): Temporal booking workflow with idempotent activities. Accept: T08 and payment timeout recovery.
-- [ ] TSK-032 (031): Optional broker integration experiment. Accept: documented need, replay and lag test; otherwise record deferral.
+## Phase 2: Transactional MVP
 
-### Phase 4: AI
-- [ ] TSK-040 (026): Scoped MCP adapter and contract tests. Accept: invalid/foreign/unauthorized calls rejected. [mcp](ai.md#mcp-tool-contracts)
-- [ ] TSK-041 (040): Python planner, structured preferences and bounded search. Accept: clarification and grounded offer IDs.
-- [ ] TSK-042 (041): Deterministic itinerary solver. Accept: T12. [optimization](ai.md#itinerary-optimization)
-- [ ] TSK-043 (042,031): AI planner UI and approved shared checkout. Accept: T11/T13, stale approval rejected.
-- [ ] TSK-044 (043): Versioned evaluation dataset and baseline comparison. Accept: reproducible metrics, no fabricated results. [ai-agent](ai.md#agentic-ai-design)
+- [ ] **TSK-032: Server pricing and immutable quote**
+  - Depends on: TSK-028, TSK-029, TSK-030, TSK-031.
+  - Acceptance and verification: Integer IDR line totals, expiry and terms; reject tampering and incompatible dates.
+- [ ] **TSK-033: Approval contract**
+  - Depends on: TSK-032.
+  - Acceptance and verification: Bind actor/action/digest/expiry; material edit invalidates approval; replay rejected.
+- [ ] **TSK-034: Atomic flight hold**
+  - Depends on: TSK-032, TSK-033.
+  - Acceptance and verification: Concurrent last-seat test T01; no oversell.
+- [ ] **TSK-035: Atomic multi-night hotel and combined hold**
+  - Depends on: TSK-034.
+  - Acceptance and verification: T02; all-or-nothing across required inventory.
+- [ ] **TSK-036: Booking state machine and idempotency**
+  - Depends on: TSK-034, TSK-035.
+  - Acceptance and verification: T03/T04; same key same outcome, different payload conflict.
+- [ ] **TSK-037: Hold expiry worker and approval revalidation**
+  - Depends on: TSK-036.
+  - Acceptance and verification: T05; release exactly once; expired hold never resurrects.
+- [ ] **TSK-038: Simulated authorize/capture adapter**
+  - Depends on: TSK-036, TSK-037.
+  - Acceptance and verification: Persist intent; deterministic failure injection; no real card data.
+- [ ] **TSK-039: Unknown payment and webhook reconciliation**
+  - Depends on: TSK-038.
+  - Acceptance and verification: T06/T07; late capture compensated; no duplicate charge.
+- [ ] **TSK-040: /trips/[id]/checkout quote review**
+  - Depends on: TSK-038, TSK-039.
+  - Acceptance and verification: Traveler fields, quote lines, terms, edit trip, refresh quote, countdown; expired quote disables approval.
+- [ ] **TSK-041: Checkout submission and status handoff**
+  - Depends on: TSK-040.
+  - Acceptance and verification: Explicit consent, stable operation key, double click disabled, timeout looks up status.
+- [ ] **TSK-042: /bookings**
+  - Depends on: TSK-041.
+  - Acceptance and verification: All/upcoming/past/cancelled filters, load more, view, start trip; pending/recovery visible.
+- [ ] **TSK-043: /bookings/[id]**
+  - Depends on: TSK-042.
+  - Acceptance and verification: Reference, payment/hold status, timeline, refresh and bounded polling; terminal polling stops.
+- [ ] **TSK-044: Voucher generation/download**
+  - Depends on: TSK-043.
+  - Acceptance and verification: Only confirmed inventory plus captured payment; owner check; simulated voucher.
+- [ ] **TSK-045: Cancellation eligibility, refund quote and workflow**
+  - Depends on: TSK-040, TSK-041, TSK-042, TSK-043, TSK-044.
+  - Acceptance and verification: Policy and explicit approval; refund <= capture; T15 retry safety.
+- [ ] **TSK-046: Booking detail cancellation UI**
+  - Depends on: TSK-045.
+  - Acceptance and verification: Review refund, confirm, pending/unknown refund, ineligible action hidden; no false success.
+- [ ] **TSK-047: Partner fulfillment read API**
+  - Depends on: TSK-045.
+  - Acceptance and verification: Only own items and minimum traveler data; no payment data.
+- [ ] **TSK-048: /partner/reservations**
+  - Depends on: TSK-047.
+  - Acceptance and verification: Filter, open detail, refresh; own items only; enable partner overview link.
+- [ ] **TSK-049: /partner/reservations/[id]**
+  - Depends on: TSK-048.
+  - Acceptance and verification: Read-only fulfillment detail, refresh/back; no cancellation/payment controls.
+- [ ] **TSK-050: Scoped admin read and reconciliation APIs**
+  - Depends on: TSK-045.
+  - Acceptance and verification: Mask PII; audited eligible retry with reason and stable key; no force-confirm.
+- [ ] **TSK-051: /admin/bookings**
+  - Depends on: TSK-050.
+  - Acceptance and verification: Reference/status/date filters, open detail; pagination and authorization.
+- [ ] **TSK-052: /admin/bookings/[id]**
+  - Depends on: TSK-051.
+  - Acceptance and verification: State history, holds, attempts, request IDs, refresh, linked case; no direct state edit.
+- [ ] **TSK-053: /admin/reconciliation**
+  - Depends on: TSK-050.
+  - Acceptance and verification: Queue age/reason/status/attempts, filter and inspect; actual records only.
+- [ ] **TSK-054: /admin/reconciliation/[id]**
+  - Depends on: TSK-053.
+  - Acceptance and verification: Provider evidence, refresh, eligible retry confirmation/reason; pending disabled and audit verified.
+- [ ] **TSK-055: /admin/audit**
+  - Depends on: TSK-050.
+  - Acceptance and verification: Paginated actor/action/resource/outcome, filter, details, copy request ID; redact secrets; read-only.
+- [ ] **TSK-056: /admin/incidents**
+  - Depends on: TSK-054.
+  - Acceptance and verification: Group by reason/age, filter, refresh, linked case; unresolved remains visible.
+- [ ] **TSK-057: /admin**
+  - Depends on: TSK-052, TSK-054, TSK-055, TSK-056.
+  - Acceptance and verification: Actual pending/recovery/unknown counts and links to all operations pages.
+- [ ] **TSK-058: Manual customer E2E journey**
+  - Depends on: TSK-045, TSK-046, TSK-047, TSK-048, TSK-049, TSK-050, TSK-051, TSK-052, TSK-053, TSK-054, TSK-055, TSK-056, TSK-057.
+  - Acceptance and verification: Guest search through sign-in, trip, checkout, voucher, cancellation; failure and refresh paths.
+- [ ] **TSK-059: Partner and admin E2E journeys**
+  - Depends on: TSK-045, TSK-046, TSK-047, TSK-048, TSK-049, TSK-050, TSK-051, TSK-052, TSK-053, TSK-054, TSK-055, TSK-056, TSK-057.
+  - Acceptance and verification: Publish, capacity/rate edit, fulfillment, reconciliation and cross-tenant denial.
+- [ ] **TSK-060: MVP regression, accessibility and security gate**
+  - Depends on: TSK-058, TSK-059.
+  - Acceptance and verification: T01â€“T07/T10/T15; keyboard, mobile, error/empty/loading states; report actual results.
 
-### Phase 5: optional search/data/ML
-- [ ] TSK-050 (030): Search benchmark and index experiment. Accept: measured baseline and rationale.
-- [ ] TSK-051 (050): Optional analytics and recommendation/forecast baseline. Accept: chronological evaluation and synthetic-data disclaimer.
+## Phase 3: Distributed workflows
 
-### Phase 6: infrastructure and reliability
-- [ ] TSK-060 (026): Container builds, CI scans and basic metrics. Accept: repeatable deployment and health checks.
-- [ ] TSK-061 (060): Kubernetes/Helm staging and GitOps experiment. Accept: documented deployment, rollback and teardown.
-- [ ] TSK-062 (061,043): Load and failure experiments. Accept: measured results with hardware/workload and invariants.
-- [ ] TSK-063 (062): Backup/restore and runbooks. Accept: T14.
-- [ ] TSK-064 (063,044): Portfolio release documentation, demo and case study. Accept: all claims supported by actual implementation/tests.
+- [ ] **TSK-061: Transactional outbox schema and publisher**
+  - Depends on: TSK-058, TSK-059, TSK-060.
+  - Acceptance and verification: Business write and event atomic; retry after crash.
+- [ ] **TSK-062: Deduplicated consumer and dead-letter handling**
+  - Depends on: TSK-061.
+  - Acceptance and verification: T09; duplicate event has no duplicate effect.
+- [ ] **TSK-063: Temporal workflow and idempotent activities**
+  - Depends on: TSK-061, TSK-062.
+  - Acceptance and verification: Shared business services; T08 crash recovery.
+- [ ] **TSK-064: Timeout, compensation and reconciliation integration**
+  - Depends on: TSK-063.
+  - Acceptance and verification: Unknown outcomes recovered without blind retries.
+- [ ] **TSK-065: Optional broker experiment**
+  - Depends on: TSK-063, TSK-064.
+  - Acceptance and verification: Measured need, replay and lag evidence or documented deferral.
 
-### Deferred
+## Phase 4: AI engineering
+
+- [ ] **TSK-066: Scoped MCP read tools**
+  - Depends on: TSK-058, TSK-059, TSK-060.
+  - Acceptance and verification: Typed search/detail/availability/booking/policy tools; reject foreign IDs.
+- [ ] **TSK-067: MCP draft and quote tools**
+  - Depends on: TSK-066.
+  - Acceptance and verification: Create/update draft and calculate quote via shared API; revision checks.
+- [ ] **TSK-068: MCP approved booking/cancellation tools**
+  - Depends on: TSK-067.
+  - Acceptance and verification: Bound approval only; no approval creation or raw payment primitives.
+- [ ] **TSK-069: Planner preferences and clarification**
+  - Depends on: TSK-066, TSK-067, TSK-068.
+  - Acceptance and verification: Structured constraints; missing requirements clarified; bounded execution.
+- [ ] **TSK-070: Grounded search and proposal orchestration**
+  - Depends on: TSK-069.
+  - Acceptance and verification: Only authoritative offer IDs; tool errors and budgets handled.
+- [ ] **TSK-071: Deterministic itinerary solver**
+  - Depends on: TSK-069, TSK-070.
+  - Acceptance and verification: T12; hard constraints, infeasible/unknown distinction, revalidation.
+- [ ] **TSK-072: /planner shell and conversation**
+  - Depends on: TSK-071, TSK-063, TSK-064.
+  - Acceptance and verification: New conversation, send, preference summary, responsive chat; persistence only if implemented.
+- [ ] **TSK-073: Planner progress and stop/retry**
+  - Depends on: TSK-072.
+  - Acceptance and verification: Tool progress, stop planning, retry failed search; stop never cancels booking.
+- [ ] **TSK-074: Proposal cards and alternatives**
+  - Depends on: TSK-073.
+  - Acceptance and verification: Compare, edit preferences, infeasible feedback; no silent constraint relaxation.
+- [ ] **TSK-075: Apply proposal and shared checkout handoff**
+  - Depends on: TSK-074.
+  - Acceptance and verification: Editable draft, revalidate offers, review checkout; no automatic purchase.
+- [ ] **TSK-076: AI failure and authorization E2E**
+  - Depends on: TSK-075.
+  - Acceptance and verification: T11/T13; injection blocked, stale approval rejected, manual flow works during outage.
+- [ ] **TSK-077: Versioned evaluation dataset**
+  - Depends on: TSK-072, TSK-073, TSK-074, TSK-075, TSK-076.
+  - Acceptance and verification: Grounded cases, adversarial inputs, deterministic checks and reproducible fixtures.
+- [ ] **TSK-078: Evaluation runner and tracing**
+  - Depends on: TSK-077.
+  - Acceptance and verification: Report actual metrics, model/config and baseline comparison.
+
+## Phase 5: Optional search, data and ML
+
+- [ ] **TSK-079: Search baseline and index experiment**
+  - Depends on: TSK-061, TSK-062.
+  - Acceptance and verification: Document dataset, workload, hardware, latency and correctness; justify index.
+- [ ] **TSK-080: Optional analytics/recommendation/forecast baseline**
+  - Depends on: TSK-079.
+  - Acceptance and verification: Chronological split, reproducibility, synthetic disclaimer or deferral.
+
+## Phase 6: Infrastructure and reliability
+
+- [ ] **TSK-081: Container builds and deployment smoke**
+  - Depends on: TSK-058, TSK-059, TSK-060.
+  - Acceptance and verification: Repeatable images, health checks and CI scans.
+- [ ] **TSK-082: Basic telemetry and dashboards**
+  - Depends on: TSK-081.
+  - Acceptance and verification: Actual request/booking metrics and correlation IDs; no invented values.
+- [ ] **TSK-083: Kubernetes/Helm staging**
+  - Depends on: TSK-081, TSK-082.
+  - Acceptance and verification: Readiness, resource limits, secrets, private services and rollback.
+- [ ] **TSK-084: GitOps and infrastructure experiment**
+  - Depends on: TSK-083.
+  - Acceptance and verification: Reproducible configuration, cost and teardown documented.
+- [ ] **TSK-085: Load and concurrency experiments**
+  - Depends on: TSK-083, TSK-084, TSK-072, TSK-073, TSK-074, TSK-075, TSK-076.
+  - Acceptance and verification: Record workload/hardware, latency and zero oversell/duplicate checks.
+- [ ] **TSK-086: Failure injection experiments**
+  - Depends on: TSK-085.
+  - Acceptance and verification: Worker crash, payment timeout, dependency outage; recovery evidence.
+- [ ] **TSK-087: Backup and restore drill**
+  - Depends on: TSK-085, TSK-086.
+  - Acceptance and verification: T14; restore verified against expected records.
+- [ ] **TSK-088: Operational runbooks**
+  - Depends on: TSK-087.
+  - Acceptance and verification: Recovery, rollback, alerts and teardown instructions verified.
+- [ ] **TSK-089: Portfolio demo and case study**
+  - Depends on: TSK-087, TSK-088, TSK-077, TSK-078.
+  - Acceptance and verification: Actual manual/AI journeys and measured evidence; no unsupported claims.
+
+## Screen coverage index
+
+This index is derived from design.md. Screen readiness is tracked by the owning task checkbox above, not by duplicate checkboxes. Cross-screen integrations may require later tasks.
+
+| Route | Owning task |
+|---|---|
+| `/register` | TSK-008 |
+| `/login` | TSK-009 |
+| `/account` | TSK-010 |
+| `/` | TSK-018 |
+| `/flights` | TSK-019 |
+| `/hotels` | TSK-020 |
+| `/offers/[id]` | TSK-021 |
+| `/partner/catalog` | TSK-022 |
+| `/partner/catalog/new` | TSK-023 |
+| `/partner/catalog/[id]` | TSK-024 |
+| `/partner/availability` | TSK-025 |
+| `/partner/rates` | TSK-026 |
+| `/partner` | TSK-027 |
+| `/trips` | TSK-029 |
+| `/trips/[id]` | TSK-030 |
+| `/trips/[id]/checkout` | TSK-040 |
+| `/bookings` | TSK-042 |
+| `/bookings/[id]` | TSK-043 |
+| `/partner/reservations` | TSK-048 |
+| `/partner/reservations/[id]` | TSK-049 |
+| `/admin/bookings` | TSK-051 |
+| `/admin/bookings/[id]` | TSK-052 |
+| `/admin/reconciliation` | TSK-053 |
+| `/admin/reconciliation/[id]` | TSK-054 |
+| `/admin/audit` | TSK-055 |
+| `/admin/incidents` | TSK-056 |
+| `/admin` | TSK-057 |
+| `/planner` | TSK-072 |
+
+## Progress recording
+
+Record actual verification and limitations for each completed task. Do not invent dates or results. Optional experiments may be deferred explicitly; deferral is not implementation.
+
 Activities, transport, mobile, live supplier integrations, multi-currency, multi-cluster, GPU serving and advanced ML require separate scope decisions. See [roadmap](todo.md#delivery-roadmap).
-
-## Expanded UI delivery gates
-These are acceptance subchecks for existing tasks, not additional phases.
-- TSK-010: authentication/account/workspace route guards and direct URL denial.
-- TSK-013: home, flight/hotel results, offer detail, partner catalog/calendar/rates; responsive and accessible states.
-- TSK-014: trip list/editor, revision conflict and draft deletion semantics.
-- TSK-024: checkout, booking list/detail, pending polling and voucher gating.
-- TSK-025: cancellation review, partner reservation views, admin booking/reconciliation/audit/incidents.
-- TSK-026: execute design.md UI acceptance checklist for MVP routes.
-- TSK-043: planner page, alternatives, progress, draft handoff and shared approval.

@@ -1,0 +1,147 @@
+openapi: 3.1.0
+info:
+  title: TravelOS Identity API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a customer without disclosing whether the email already exists
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password, displayName]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                password: {type: string, minLength: 15, maxLength: 1024}
+                displayName: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '204': {description: Registration request accepted}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      summary: Issue an HttpOnly session cookie
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                password: {type: string, maxLength: 1024}
+      responses:
+        '204':
+          description: Signed in
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/session:
+    delete:
+      summary: Revoke the current session and clear its cookie
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': {description: Signed out}
+        default: {$ref: '#/components/responses/Error'}
+  /account:
+    get:
+      summary: Read the authenticated profile and its current memberships
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Own profile
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Update the authenticated profile name
+      security: [{session: []}]
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [displayName]
+              properties:
+                displayName: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '204': {description: Updated}
+        default: {$ref: '#/components/responses/Error'}
+  /partners/{id}:
+    get:
+      summary: Read a workspace scoped to current membership
+      security: [{session: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Partner membership
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Partner'}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: travelos_session
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: {type: string, format: uri}
+      description: Must exactly match WEB_ORIGIN.
+  schemas:
+    Partner:
+      type: object
+      required: [id, name, kind]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        kind: {type: string, enum: [airline, hotel]}
+    Profile:
+      type: object
+      required: [id, email, displayName, customer, admin, partners]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        displayName: {type: string}
+        customer: {type: boolean}
+        admin: {type: boolean}
+        partners:
+          type: array
+          items: {$ref: '#/components/schemas/Partner'}
+  responses:
+    Error:
+      description: Stable error code. Possible statuses include malformed input, unauthorized, forbidden, concealed resource, throttled request, and unavailable service.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string}

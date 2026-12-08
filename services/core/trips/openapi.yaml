@@ -1,0 +1,148 @@
+openapi: 3.1.0
+info:
+  title: TravelOS Trip Draft API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /trips:
+    get:
+      summary: List drafts owned by the authenticated customer
+      responses:
+        '200': {description: Trip summaries sorted by last update}
+        '401': {description: Missing or expired session}
+    post:
+      summary: Create a draft and optionally validate and add its first offer atomically
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, travelers]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 100}
+                travelers: {type: integer, minimum: 1, maximum: 9}
+                selection: {$ref: '#/components/schemas/Selection'}
+      responses:
+        '201': {description: Created trip with current revision and item estimates}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /trips/{id}:
+    parameters: [{$ref: '#/components/parameters/Trip'}]
+    get:
+      summary: Return an owned draft with its timeline and saved estimates
+      responses:
+        '200': {description: Trip summary and items with saved selection and detail snapshots}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      summary: Rename a draft and optionally change travelers after validating all saved offers
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: {type: integer, minimum: 1}
+                title: {type: string, minLength: 1, maxLength: 100}
+                travelers: {type: integer, minimum: 1, maximum: 9}
+              anyOf:
+                - required: [title]
+                - required: [travelers]
+      responses:
+        '200': {description: Updated draft with new revision}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      summary: Delete an owned draft and its draft items
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Revision'}
+      responses:
+        '204': {description: Deleted}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /trips/{id}/items:
+    parameters: [{$ref: '#/components/parameters/Trip'}]
+    post:
+      summary: Revalidate a selection and add it without holding inventory
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Item'}
+      responses:
+        '200': {description: Updated draft and new revision}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /trips/{id}/items/{item}:
+    parameters:
+      - {$ref: '#/components/parameters/Trip'}
+      - {in: path, name: item, required: true, schema: {type: string, format: uuid}}
+    put:
+      summary: Replace an item with a revalidated offer
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Item'}
+      responses:
+        '200': {description: Updated draft and new revision}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      summary: Remove an item from the draft
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Revision'}
+      responses:
+        '200': {description: Updated draft and new revision}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: travelos_session}
+  parameters:
+    Origin: {in: header, name: Origin, required: true, schema: {type: string, format: uri}}
+    Trip: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Selection:
+      type: object
+      additionalProperties: false
+      required: [offer]
+      properties:
+        offer: {type: string, format: uuid}
+        cabin: {enum: [economy, premium_economy, business, first]}
+        room: {type: string, format: uuid}
+        checkIn: {type: string, format: date}
+        checkOut: {type: string, format: date}
+        rooms: {type: integer, minimum: 1, maximum: 8}
+      oneOf:
+        - required: [cabin]
+        - required: [room, checkIn, checkOut, rooms]
+  requestBodies:
+    Revision:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision]
+            properties:
+              revision: {type: integer, minimum: 1}
+    Item:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision, selection]
+            properties:
+              revision: {type: integer, minimum: 1}
+              selection: {$ref: '#/components/schemas/Selection'}
+  responses:
+    NotFound:
+      description: Missing or foreign draft or item
+    Conflict:
+      description: Stale draft revision, duplicate selection or unavailable offer
