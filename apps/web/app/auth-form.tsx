@@ -13,6 +13,7 @@ type Props = {
 export function AuthForm({ mode, returnTo, registered }: Props) {
   const router = useRouter();
   const register = mode === "register";
+  const returnQuery = new URLSearchParams({ returnTo });
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -29,7 +30,7 @@ export function AuthForm({ mode, returnTo, registered }: Props) {
         body: JSON.stringify(Object.fromEntries(form)),
       });
       if (response.ok) {
-        router.replace(register ? `/login?registered=1&returnTo=${returnTo}` : returnTo);
+        router.replace(register ? `/login?registered=1&${returnQuery}` : returnTo);
         router.refresh();
         return;
       }
@@ -71,7 +72,7 @@ export function AuthForm({ mode, returnTo, registered }: Props) {
         </fieldset>
         {error && <p role="alert" className="form-error">{error}</p>}
       </form>
-      <p><Link href={`/${register ? "login" : "register"}?returnTo=${returnTo}`}>
+      <p><Link href={`/${register ? "login" : "register"}?${returnQuery}`}>
         {register ? "Already have an account? Sign in" : "Create a sandbox account"}
       </Link></p>
     </>

@@ -97,17 +97,19 @@ Booking state is separate from reservation and payment states. Never infer payme
 
 ## Database design
 
-PostgreSQL is the authoritative transactional store. The baseline and identity migrations are implemented. The remaining domain schema below is proposed.
+PostgreSQL is the authoritative transactional store. Migrations implement the baseline, identity, partner catalog and rate schedules, and owned trip drafts. The commerce schemas below are proposed.
 
 | Table | Key / important columns |
 |---|---|
 | users, partners, memberships | UUID user and partner PKs; composite membership PK (user_id, partner_id) |
 | sessions | SHA-256 token digest PK; user FK and absolute expiry |
-| airports, airlines | unique codes; timezone |
+| airports | Unique codes; PostgreSQL-validated IANA timezone |
+| catalog_offers | Tenant and partner kind FK, draft/published/archived state, optimistic version |
 | flight_instances | airline, origin, destination, departure_at, arrival_at |
 | flight_inventory | unique(flight_instance_id, fare_class); capacity, held, sold, version |
 | properties, room_types, rate_plans | partner/property FK, timezone, occupancy |
 | room_night_inventory | unique(room_type_id, stay_date); capacity, held, sold, version |
+| catalog_rates | Flight inventory or room FK, non-overlapping local date ranges, integer IDR, optimistic version and archived flag |
 | trips, trip_items | owner FK, revision, typed offer reference |
 | quotes, quote_lines | trip revision, amount_minor, currency, expires_at, digest |
 | approvals | actor, quote, operation, digest, expiry, consumed_by |
@@ -157,6 +159,12 @@ Prefix `/api/v1`. JSON, UTC ISO-8601 timestamps, YYYY-MM-DD local stay dates, in
 | POST /webhooks/payment | Verified simulator event, deduplicated |
 | GET /health/live | Process liveness |
 | GET /health/ready | Required dependency readiness |
+
+The [marketplace API contract](../services/core/catalog/openapi.yaml) covers implemented catalog and discovery routes. Catalog writes lock and verify the session and partner membership in the same transaction. Draft writes and publish/archive use optimistic versions. Archiving hides the offer from public search while preserving its catalog and inventory rows. Search returns only published offers. Flight dates use the departure airport timezone, and hotel occupancy and availability are checked for every night of the exclusive-checkout range.
+
+Partner inventory changes preserve held and sold quantities. PostgreSQL excludes overlapping active rate ranges for the same fare or room. Rates use local start dates and exclusive end dates. Flight search applies the departure-date rate. Hotel search sums the effective rate for each night and displays the lowest nightly rate as a starting price.
+
+The [trip API contract](../services/core/trips/openapi.yaml) captures owned drafts and their revisioned items. Offer selection and traveler-count changes recheck availability with the current catalog and save integer-IDR estimates from the server. Draft edits transact with the parent revision and preserve item snapshots for display. Future quotes will reprice the selected items. Drafts never create inventory holds.
 
 ### Example checkout
 ```json

@@ -51,10 +51,23 @@ if (process.argv[2] === "register") {
 } else {
   await request("/api/v1/account", 401);
   await request("/account", 307);
+  const expired = `travelos_session=${Buffer.alloc(32, 42).toString("base64url")}`;
+  await request("/api/v1/account", 401, { cookie: expired });
+  const expiredPage = await request("/account", 307, { cookie: expired });
+  assert.equal(expiredPage.headers.get("Location"), "/login?returnTo=/account");
   await request("/admin", 307);
-  await request("/api/v1/auth/login", 401, {
+  const wrongPassword = await request("/api/v1/auth/login", 401, {
     method: "POST", json: { email: "identity-airline@example.test", password: "wrong password" },
   });
+  const unknownEmail = await request("/api/v1/auth/login", 401, {
+    method: "POST", json: { email: "missing-fixture@example.test", password: "wrong password" },
+  });
+  assert.deepEqual(await unknownEmail.json(), await wrongPassword.json());
+  const search = "/flights?origin=CGK&destination=DPS";
+  const loginPage = await request(`/login?${new URLSearchParams({ returnTo: search })}`, 200);
+  assert.match(await loginPage.text(), /returnTo=%2Fflights%3Forigin%3DCGK%26destination%3DDPS/);
+  const unsafePage = await request("/login?returnTo=%2F%2Funtrusted.example.test", 200);
+  assert.match(await unsafePage.text(), /returnTo=%2Faccount/);
 
   const airlineCookie = await login("airline");
   const hotelCookie = await login("hotel");

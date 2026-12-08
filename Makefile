@@ -1,10 +1,13 @@
-.PHONY: dev migrate test lint test-integration test-identity build smoke down
+.PHONY: dev migrate seed test lint test-integration test-identity test-catalog test-trip build smoke down
 
 dev:
 	docker compose up --build -d
 
 migrate:
 	docker compose run --rm migrate
+
+seed: migrate
+	docker compose run --rm migrate $(if $(SEED_DATE),-v seed_date=$(SEED_DATE)) -f /workspace/services/core/migrations/demo-seed.sql
 
 test:
 	cd services/core && go test ./...
@@ -15,11 +18,20 @@ lint:
 
 test-integration:
 	docker compose run --rm migrate -f /workspace/tests/integration/migrations.sql
+	docker compose run --rm migrate -f /workspace/tests/integration/catalog-constraints.sql
 
 test-identity:
 	node tests/integration/identity.mjs register
 	docker compose run --rm migrate -f /workspace/tests/integration/identity-fixtures.sql
 	node tests/integration/identity.mjs
+
+test-catalog: seed test-identity
+	node tests/integration/catalog.mjs
+
+test-trip: test-catalog
+	node tests/integration/trips.mjs prepare
+	docker compose run --rm migrate -f /workspace/tests/integration/partner-trip-fixtures.sql
+	node tests/integration/trips.mjs
 
 build:
 	cd services/core && go build -o ../../.cache/build/ ./...

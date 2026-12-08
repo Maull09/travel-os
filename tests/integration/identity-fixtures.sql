@@ -15,4 +15,9 @@ FROM public.users WHERE email = 'identity-hotel@example.test'
 ON CONFLICT DO NOTHING;
 
 UPDATE public.users SET is_admin = true WHERE email = 'identity-admin@example.test';
+
+INSERT INTO public.sessions (token_hash, user_id, expires_at)
+SELECT sha256(decode(repeat('2a', 32), 'hex')), id, now() - interval '1 minute'
+FROM public.users WHERE email = 'identity-customer@example.test'
+ON CONFLICT (token_hash) DO UPDATE SET expires_at = EXCLUDED.expires_at;
 COMMIT;

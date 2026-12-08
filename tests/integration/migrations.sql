@@ -7,7 +7,7 @@ SELECT version, applied_at FROM public.schema_migrations;
 
 DO $$
 BEGIN
-    IF (SELECT array_agg(version ORDER BY version) FROM public.schema_migrations) <> ARRAY[1, 2]::bigint[]
+    IF (SELECT array_agg(version ORDER BY version) FROM public.schema_migrations) IS DISTINCT FROM ARRAY[1, 2, 3, 4, 5, 6]::bigint[]
         OR EXISTS (
             SELECT version, applied_at FROM first_run
             EXCEPT

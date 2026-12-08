@@ -23,13 +23,22 @@ export async function identityRequest(path: string) {
   });
 }
 
-export async function requireProfile(returnTo: "/account" | "/partner" | "/admin"): Promise<Profile> {
+export async function requireProfile(returnTo: string): Promise<Profile> {
   const response = await identityRequest("/account");
-  if (!response || response.status === 401) redirect(`/login?returnTo=${returnTo}`);
+  if (!response || response.status === 401) redirect(`/login?returnTo=${encodeURIComponent(safeWorkspace(returnTo)).replaceAll("%2F","/")}`);
   if (!response.ok) throw new Error("Account service unavailable");
   return response.json();
 }
 
 export function safeWorkspace(value: string | string[] | undefined) {
-  return value === "/partner" || value === "/admin" ? value : "/account";
+  if (typeof value !== "string" || value.length > 2048 || !value.startsWith("/") ||
+    /[\\\u0000-\u0020]/.test(value) || value.startsWith("//")) return "/account";
+  const route = new URL(value, "http://travelos.invalid");
+  const allowed = ["/", "/account", "/partner", "/admin", "/flights", "/hotels", "/trips"];
+  const offer = /^\/offers\/[a-f0-9-]{36}$/i.test(route.pathname);
+  const partner = /^\/partner\/(?:catalog(?:\/(?:new|[a-f0-9-]{36}))?|availability|rates)$/i.test(route.pathname);
+  const trip = /^\/trips\/[a-f0-9-]{36}$/i.test(route.pathname);
+  return (allowed.includes(route.pathname) || offer || partner || trip) && route.origin === "http://travelos.invalid"
+    ? route.pathname + route.search
+    : "/account";
 }

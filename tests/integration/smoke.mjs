@@ -20,7 +20,7 @@ async function expectResponse(url, validate) {
 }
 
 await expectResponse("http://127.0.0.1:3000", async (response) => {
-  assert.match(await response.text(), /<h1>TravelOS<\/h1>/);
+  assert.match(await response.text(), /<h1 id="home-title">TravelOS<\/h1>/);
 });
 
 for (const endpoint of ["live", "ready"]) {

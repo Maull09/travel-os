@@ -28,6 +28,6 @@ jobs:
         run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
       - run: make test-integration
       - run: make dev smoke
-      - run: make test-identity
+      - run: make test-trip
       - if: always()
         run: make down

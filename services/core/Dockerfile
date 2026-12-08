@@ -4,6 +4,8 @@ COPY services/core/go.mod services/core/go.sum ./
 RUN go mod download
 COPY services/core/*.go ./
 COPY services/core/identity ./identity
+COPY services/core/catalog ./catalog
+COPY services/core/trips ./trips
 
 FROM source AS build
 RUN CGO_ENABLED=0 go build -trimpath -o /travelos-api .

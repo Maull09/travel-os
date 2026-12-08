@@ -12,6 +12,7 @@ export default async function PartnerWorkspace({ params }: PageProps<"/partner/[
     <main className="identity-page">
       <h1>{partner.name}</h1>
       <p>{partner.kind === "airline" ? "Airline workspace" : "Hotel workspace"}</p>
+      <p><Link href={`/partner?tenant=${partner.id}`}>Open workspace overview</Link></p>
       <Link href="/partner">Back to partner workspaces</Link>
     </main>
   );

@@ -12,7 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"travelos/core/catalog"
 	"travelos/core/identity"
+	"travelos/core/trips"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -44,6 +46,8 @@ func run() error {
 	router := http.NewServeMux()
 	router.Handle("/health/", healthHandler(func(ctx context.Context) error { return checkSchema(ctx, db) }))
 	identity.RegisterRoutes(router, db, origin)
+	catalog.RegisterRoutes(router, db, origin)
+	trips.RegisterRoutes(router, db, origin)
 
 	server := &http.Server{
 		Addr:              ":8080",
@@ -74,7 +78,7 @@ func run() error {
 
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var migrated bool
-	err := db.QueryRowContext(ctx, "SELECT count(*) = 2 FROM public.schema_migrations WHERE version IN (1, 2)").Scan(&migrated)
+	err := db.QueryRowContext(ctx, "SELECT count(*) = 6 FROM public.schema_migrations WHERE version BETWEEN 1 AND 6").Scan(&migrated)
 	if err != nil {
 		return err
 	}
