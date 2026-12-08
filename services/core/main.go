@@ -6,10 +6,13 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"travelos/core/identity"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -29,10 +32,22 @@ func run() error {
 		return errors.New("invalid database configuration")
 	}
 	defer db.Close()
+	origin := os.Getenv("WEB_ORIGIN")
+	if origin == "" {
+		origin = "http://127.0.0.1:3000"
+	}
+	parsedOrigin, err := url.Parse(origin)
+	if err != nil || (parsedOrigin.Scheme != "http" && parsedOrigin.Scheme != "https") ||
+		parsedOrigin.Hostname() == "" || parsedOrigin.Scheme+"://"+parsedOrigin.Host != origin {
+		return errors.New("WEB_ORIGIN must be an HTTP(S) origin without a path")
+	}
+	router := http.NewServeMux()
+	router.Handle("/health/", healthHandler(func(ctx context.Context) error { return checkSchema(ctx, db) }))
+	identity.RegisterRoutes(router, db, origin)
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           healthHandler(func(ctx context.Context) error { return checkSchema(ctx, db) }),
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,
@@ -59,12 +74,12 @@ func run() error {
 
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var migrated bool
-	err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = 1)").Scan(&migrated)
+	err := db.QueryRowContext(ctx, "SELECT count(*) = 2 FROM public.schema_migrations WHERE version IN (1, 2)").Scan(&migrated)
 	if err != nil {
 		return err
 	}
 	if !migrated {
-		return errors.New("baseline migration required")
+		return errors.New("required migrations are missing")
 	}
 	return nil
 }

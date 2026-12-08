@@ -97,11 +97,12 @@ Booking state is separate from reservation and payment states. Never infer payme
 
 ## Database design
 
-PostgreSQL is the authoritative transactional store. Phase 0 implements a versioned baseline; the domain schema below is proposed.
+PostgreSQL is the authoritative transactional store. The baseline and identity migrations are implemented. The remaining domain schema below is proposed.
 
 | Table | Key / important columns |
 |---|---|
-| users, partners, memberships | UUID PK; membership unique(user_id, partner_id) |
+| users, partners, memberships | UUID user and partner PKs; composite membership PK (user_id, partner_id) |
+| sessions | SHA-256 token digest PK; user FK and absolute expiry |
 | airports, airlines | unique codes; timezone |
 | flight_instances | airline, origin, destination, departure_at, arrival_at |
 | flight_inventory | unique(flight_instance_id, fare_class); capacity, held, sold, version |
@@ -264,6 +265,8 @@ Document CPU/RAM/disk, dataset and load configuration. Set timeouts and resource
 
 Use simulated payment tokens only; never collect real card data. Admin reconciliation requires explicit role and audit. TLS for deployed environments, restricted internal network access, retention/deletion policy for demo data. Audit actor, operation, resource, correlation ID and outcome without sensitive payloads. Document threat model changes before exposing new tools or public endpoints.
 
+Phase 1 identity uses salted PBKDF2-SHA256 with 600,000 iterations and opaque 12-hour sessions. PostgreSQL stores token digests. The host-only cookie is HttpOnly and SameSite Strict, and it is Secure when `WEB_ORIGIN` uses HTTPS. Next.js proxies same-origin account requests. Go validates the configured origin for mutations and reads current roles and memberships from PostgreSQL. The local monolith bounds password work per process. Public exposure would require shared login throttling and expired-session cleanup. See the [identity API contract](../services/core/identity/openapi.yaml).
+
 ---
 
 ## Observability and reliability
@@ -310,7 +313,7 @@ travel-os/
   .github/workflows/
 ```
 
-Phase 0 pins Go in `services/core/go.mod` and Node in `.node-version`. See the [README](../README.md#run-locally) for the Compose startup and verification commands. The baseline SQL migration runs before the API starts. Seed fixtures and Python tooling are introduced when their consumers are implemented. No global installs or destructive resets without approval. Prefer typed contracts, small modules, explicit dependencies and integration tests over generic abstractions.
+Phase 0 pins Go in `services/core/go.mod` and Node in `.node-version`. See the [README](../README.md#run-locally) for the Compose startup and verification commands. The versioned SQL migrations run in order before the API starts. Identity test fixtures run only against disposable verification stacks. No global installs or destructive resets without approval. Prefer typed contracts, small modules, explicit dependencies and integration tests over generic abstractions.
 
 Commit coherent vertical slices. Keep README setup reproducible from clean checkout. Keep ADRs, benchmark methodology/results and runbooks in this document; do not add standalone Markdown files without approval. Mark synthetic data and demo behavior in UI and README.
 

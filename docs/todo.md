@@ -28,7 +28,7 @@ Dependencies refer to task IDs. Complete acceptance checks before marking done. 
 - [ ] TSK-003 (002): CI lint/unit/integration skeleton. Accept: repeatable local and CI commands. Local commands and Compose smoke pass. GitHub Actions verification is pending. [infrastructure](architecture.md#infrastructure-and-delivery)
 
 ### Phase 1: marketplace
-- [ ] TSK-010 (002): Identity, roles, partner membership. Accept: cross-tenant tests deny access. [security](architecture.md#security-and-privacy)
+- [x] TSK-010 (002): Identity, roles, partner membership. Accept: cross-tenant tests deny access. The API and browser route guards pass against PostgreSQL. [security](architecture.md#security-and-privacy)
 - [ ] TSK-011 (010): Flight/hotel catalog and inventory schema. Accept: constraints and valid seeded data. [domain](architecture.md#domain-model)
 - [ ] TSK-012 (011): Seeded generator and search APIs. Accept: date/occupancy/filter tests and pagination. [search-data-ml](architecture.md#search-and-synthetic-data)
 - [ ] TSK-013 (012): Customer search/results and partner calendar. Accept: loading/error/empty states and tenant-scoped edits. [design](design.md)

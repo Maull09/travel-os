@@ -1,4 +1,4 @@
-.PHONY: dev migrate test lint test-integration build smoke down
+.PHONY: dev migrate test lint test-integration test-identity build smoke down
 
 dev:
 	docker compose up --build -d
@@ -15,6 +15,11 @@ lint:
 
 test-integration:
 	docker compose run --rm migrate -f /workspace/tests/integration/migrations.sql
+
+test-identity:
+	node tests/integration/identity.mjs register
+	docker compose run --rm migrate -f /workspace/tests/integration/identity-fixtures.sql
+	node tests/integration/identity.mjs
 
 build:
 	cd services/core && go build -o ../../.cache/build/ ./...
