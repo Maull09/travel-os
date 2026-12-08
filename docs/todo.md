@@ -22,13 +22,31 @@ MVP ends at phase 2. Portfolio release target: phases 0-4 plus basic container d
 
 Dependencies refer to task IDs. Complete acceptance checks before marking done. Read linked specifications before implementing.
 
-### Phase 0: bootstrap
-- [x] TSK-001 (none): Inspect repository, establish Go/Node versions, monorepo and README. Accept: clean checkout builds minimal web/API. [development](architecture.md#developer-workflow)
-- [x] TSK-002 (001): Compose PostgreSQL, migrations, environment template, health endpoints. Accept: clean startup and migration test. [database](architecture.md#database-design)
-- [ ] TSK-003 (002): CI lint/unit/integration skeleton. Accept: repeatable local and CI commands. Local commands and Compose smoke pass. GitHub Actions verification is pending. [infrastructure](architecture.md#infrastructure-and-delivery)
+### Phase 0: Foundation
+
+- [x] **TSK-001: Inspect repository, toolchains and existing changes**
+  - Depends on: None.
+  - Acceptance and verification: Record actual versions and conflicts; no invented setup.
+  - Verified: Go 1.27.4, Node.js 22.23.5 and Next.js 16.5.1 were used to recheck baseline `51bf152` in isolation.
+- [x] **TSK-002: Create Go core and Next.js workspace skeleton**
+  - Depends on: TSK-001.
+  - Acceptance and verification: Both build from clean checkout; documented commands work.
+  - Verified: `npm ci --prefix apps/web` and `make build` passed from a clean copy of the baseline.
+- [x] **TSK-003: Compose PostgreSQL and environment template**
+  - Depends on: TSK-001, TSK-002.
+  - Acceptance and verification: Database starts; secrets excluded; readiness reflects DB.
+  - Verified: Compose started a fresh PostgreSQL database. The tracked environment template leaves the password blank, and `.env` is ignored.
+- [x] **TSK-004: Migration runner and API health endpoints**
+  - Depends on: TSK-003.
+  - Acceptance and verification: Clean migration and restart pass; liveness/readiness distinct.
+  - Verified: `make test-integration` and `make smoke` passed. During the PostgreSQL restart test, liveness stayed at HTTP 200 while readiness changed from HTTP 200 to 503 and recovered to 200.
+- [x] **TSK-005: Lint, unit and integration CI gates**
+  - Depends on: TSK-003, TSK-004.
+  - Acceptance and verification: CI runs actual checks and fails on test failure.
+  - Verified: `make lint test build`, TypeScript, PostgreSQL integration and Compose smoke passed locally. A deliberate failing test propagated a nonzero exit in the isolated verification copy. [GitHub Actions passed for baseline 51bf152](https://github.com/Maull09/travel-os/actions/runs/48021722477).
 
 ### Phase 1: marketplace
-- [ ] TSK-010 (002): Identity, roles, partner membership. Accept: cross-tenant tests deny access. [security](architecture.md#security-and-privacy)
+- [ ] TSK-010 (005): Identity, roles, partner membership. Accept: cross-tenant tests deny access. [security](architecture.md#security-and-privacy)
 - [ ] TSK-011 (010): Flight/hotel catalog and inventory schema. Accept: constraints and valid seeded data. [domain](architecture.md#domain-model)
 - [ ] TSK-012 (011): Seeded generator and search APIs. Accept: date/occupancy/filter tests and pagination. [search-data-ml](architecture.md#search-and-synthetic-data)
 - [ ] TSK-013 (012): Customer search/results and partner calendar. Accept: loading/error/empty states and tenant-scoped edits. [design](design.md)
