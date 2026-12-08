@@ -1,0 +1,57 @@
+name: travelos
+
+x-postgres-image: &postgres-image postgres:16-alpine
+x-client-env: &client-env
+  PGHOST: db
+  PGDATABASE: ${POSTGRES_DB:-travelos}
+  PGUSER: ${POSTGRES_USER:-travelos}
+  PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  PGSSLMODE: disable
+
+services:
+  db:
+    image: *postgres-image
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-travelos}
+      POSTGRES_USER: ${POSTGRES_USER:-travelos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: *postgres-image
+    environment: *client-env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./services/core/migrations:/workspace/services/core/migrations:ro
+      - ./tests/integration:/workspace/tests/integration:ro
+    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
+    command: ["-f", "/workspace/services/core/migrations/000001_baseline.sql"]
+
+  api:
+    build:
+      context: .
+      dockerfile: services/core/Dockerfile
+    environment: *client-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  postgres-data:

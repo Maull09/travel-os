@@ -1,0 +1,36 @@
+:root {
+  --primary: #702d40;
+  --background: #faf6ef;
+  --champagne: #e8dac5;
+  --text: #302629;
+  --heading-font: "Playfair Display Variable", Georgia, serif;
+  --body-font: "Manrope Variable", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--body-font);
+}
+
+main {
+  box-sizing: border-box;
+  max-inline-size: 42rem;
+  margin-inline: auto;
+  padding: clamp(3rem, 12vw, 9rem) clamp(1.5rem, 6vw, 4rem);
+}
+
+h1 {
+  margin: 0;
+  color: var(--primary);
+  font: 600 clamp(2.75rem, 10vw, 5rem) / 1.1 var(--heading-font);
+}
+
+p {
+  max-inline-size: 36ch;
+  margin-block: 1.5rem 0;
+  border-block-start: 2px solid var(--champagne);
+  padding-block-start: 1.25rem;
+  line-height: 1.65;
+}
