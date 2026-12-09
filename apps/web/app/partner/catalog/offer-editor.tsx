@@ -5,12 +5,13 @@ import {useRouter} from "next/navigation";
 import Link from "next/link";
 import {mutate,mutationError} from "../../mutation";
 import type {Destination} from "../../marketplace";
+import {propertyFacilityGroups} from "../../property-facilities";
 import type {CatalogDetail,Listing} from "../workspace";
 import type {Partner} from "../../identity";
 import {CatalogActions} from "./catalog-actions";
 
 const cabins=["economy","premium_economy","business","first"];
-const amenities=["wifi","pool","breakfast","parking"];
+const amenities=propertyFacilityGroups.flatMap(group=>group.items);
 
 function localInput(date:string,zone:string){
   if(!date)return "";

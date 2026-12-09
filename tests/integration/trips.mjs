@@ -81,6 +81,7 @@ if(process.argv[2]==="prepare"){
   const seasonalRoom=(await json(stayPath,200))[0];
   assert.equal(seasonalRoom.nightlyIDR,160000);
   assert.equal(seasonalRoom.totalIDR,380000);
+  assert.deepEqual(seasonalRoom.nightlyRates.map(({ nightlyIDR }) => nightlyIDR), [220000, 160000]);
   assert.match(seasonalRoom.terms,/Seasonal rate/);
   await request(hotel+`/rates/${seasonal.id}/archive`,200,{method:"POST",cookie:foreign,body:{version:seasonal.version}});
   assert.equal((await json(stayPath,200))[0].totalIDR,320000);

@@ -11,6 +11,29 @@ paths:
       responses:
         '200':
           description: Destination codes, city names, timezones, and published discovery flags
+  /catalog/flights:
+    get:
+      summary: Browse upcoming published departures with an available fare for one adult
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /catalog/hotels:
+    get:
+      summary: Browse published properties with location and amenities
+      description: >
+        Each property can include startingNightlyIDR, the lowest effective per-room price on an available night
+        in the next 30 property-local nights. Use dated hotel search for full-stay availability and prices.
+        sampleReviews contains the sample score average and count, or null when there are no samples.
+      parameters:
+        - {in: query, name: destination, schema: {type: string, pattern: '^[A-Z]{3}$'}}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '422': {$ref: '#/components/responses/Invalid'}
   /flights:
     get:
       summary: Search published flights by departure airport local date
@@ -24,6 +47,7 @@ paths:
         - {in: query, name: stops, schema: {type: integer, minimum: 0, maximum: 2, default: 2}}
         - {in: query, name: depart_after, schema: {type: integer, minimum: 0, maximum: 23, default: 0}}
         - {in: query, name: depart_before, schema: {type: integer, minimum: 1, maximum: 24, default: 24}}
+        - {in: query, name: depart_at_or_after, description: Earliest departure instant inclusive, schema: {type: string, format: date-time}}
         - {in: query, name: sort, schema: {enum: [price, departure, duration], default: price}}
         - {$ref: '#/components/parameters/MinPrice'}
         - {$ref: '#/components/parameters/MaxPrice'}
@@ -35,6 +59,7 @@ paths:
   /hotels:
     get:
       summary: Search published hotel room types available for the entire stay
+      description: Each listing includes sampleReviews with the property's sample score average and count, or null.
       parameters:
         - {in: query, name: destination, required: true, schema: {type: string, pattern: '^[A-Z]{3}$'}}
         - {in: query, name: check_in, required: true, schema: {type: string, format: date}}
@@ -43,6 +68,7 @@ paths:
         - {in: query, name: rooms, schema: {type: integer, minimum: 1, maximum: 8, default: 1}}
         - {in: query, name: amenity, schema: {type: array, maxItems: 4, items: {enum: [wifi, pool, breakfast, parking]}}}
         - {in: query, name: room, schema: {type: string, maxLength: 100}}
+        - {in: query, name: group, description: Return the lowest matching stay total per property, schema: {enum: [property]}}
         - {in: query, name: sort, schema: {enum: [price, name], default: price}}
         - {$ref: '#/components/parameters/MinPrice'}
         - {$ref: '#/components/parameters/MaxPrice'}
@@ -58,7 +84,7 @@ paths:
       summary: Revalidate a published offer
       description: Flights accept cabin and adults. Hotels require check_in and check_out and accept guests and rooms.
       responses:
-        '200': {description: Available flight fare or array of available hotel room types}
+        '200': {description: Available flight fare with party total or available hotel room types with dated per-room rate breakdown}
         '404': {description: Unavailable or unpublished offer}
         '422': {$ref: '#/components/responses/Invalid'}
   /offers/{id}/overview:
@@ -67,8 +93,23 @@ paths:
     get:
       summary: Read the identifying details and fare choices of a published offer
       responses:
-        '200': {description: Offer kind, label, location and available fare-class identifiers}
+        '200':
+          description: >
+            Offer identity and fare classes or property metadata and its room types. Property description and local check-in/out
+            times are optional. The houseRules and reviewSamples arrays can be empty. Review samples contain id, score (1–5),
+            title, body and travelerType, scoped to the published property's ID or the published departure's airline.
         '404': {description: Missing or unpublished offer}
+  /offers/{id}/fares:
+    parameters:
+      - {$ref: '#/components/parameters/Offer'}
+      - {in: query, name: adults, schema: {type: integer, minimum: 1, maximum: 9, default: 1}}
+    get:
+      summary: Compare cabins of an upcoming published departure
+      responses:
+        '200':
+          description: Fare array with local schedule, optional baggage allowances and a party total when capacity permits. Empty when there is no matching published departure.
+        '404': {description: Invalid offer identifier}
+        '422': {$ref: '#/components/responses/Invalid'}
   /partners/{partner}/catalog:
     parameters:
       - {$ref: '#/components/parameters/Partner'}
@@ -230,11 +271,11 @@ components:
     Origin: {in: header, name: Origin, required: true, schema: {type: string, format: uri}}
     MinPrice: {in: query, name: min_price, schema: {type: integer, minimum: 0, maximum: 1000000000}}
     MaxPrice: {in: query, name: max_price, schema: {type: integer, minimum: 1, maximum: 1000000000}}
-    Cursor: {in: query, name: cursor, schema: {type: integer, minimum: 0, maximum: 1200}}
+    Cursor: {in: query, name: cursor, schema: {type: integer, minimum: 0, maximum: 2147483647, default: 0}}
     Limit: {in: query, name: limit, schema: {type: integer, minimum: 6, maximum: 60, default: 6}}
   responses:
     Page:
-      description: Deterministically ordered results with items and a nullable nextCursor
+      description: Deterministically ordered results with items, nullable nextCursor, total matching items, offset and limit. Count and rows come from the same read snapshot.
     Invalid:
       description: Invalid parameters or catalog constraints violated
   requestBodies:
@@ -289,7 +330,9 @@ components:
                   destination: {type: string}
                   address: {type: string}
                   timezone: {type: string}
-                  amenities: {type: array, items: {enum: [wifi, pool, breakfast, parking]}}
+                  amenities:
+                    type: array
+                    items: {enum: [wifi, pool, breakfast, parking, restaurant, '24-hour front desk', luggage storage, laundry, fitness center, terrace, garden, coffee shop]}
                   room: {type: string}
                   occupancy: {type: integer, minimum: 1, maximum: 12}
                   priceIDR: {type: integer, minimum: 1, maximum: 1000000000}

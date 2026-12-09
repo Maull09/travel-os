@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout } from "node:timers/promises";
 
-const origin = "http://127.0.0.1:3000";
+const origin = process.env.TRAVELOS_TEST_ORIGIN ?? "http://127.0.0.1:3000";
 const password = "synthetic travel account password";
 const airline = "11111111-1111-4111-8111-111111111111";
 const hotel = "22222222-2222-4222-8222-222222222222";
@@ -12,13 +12,13 @@ function dateIn(days) {
 }
 
 async function response(path, status, options = {}) {
-  const { cookie, method = "GET", body } = options;
+  const { cookie, method = "GET", body, redirect = "follow" } = options;
   const headers = new Headers({ Origin: origin });
   if (cookie) headers.set("Cookie", cookie);
   if (body) headers.set("Content-Type", "application/json");
   for (let attempt = 0; ; attempt++) {
     const result = await fetch(origin + path, {
-      headers, method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000),
+      headers, method, body: body && JSON.stringify(body), redirect, signal: AbortSignal.timeout(8000),
     });
     if (result.status === 429 && attempt < 3) {
       await setTimeout(1000);
@@ -44,10 +44,118 @@ function search(path, params) {
 
 const flights = { origin: "CGK", destination: "DPS", departure_date: dateIn(2), adults: "1" };
 const hotels = { destination: "DPS", check_in: dateIn(2), check_out: dateIn(4), guests: "2", rooms: "1" };
+const flightCatalog = await (await response("/api/v1/catalog/flights", 200)).json();
+assert.equal(flightCatalog.items.length, 6);
+assert.equal(flightCatalog.nextCursor, 6);
+assert.equal(flightCatalog.offset, 0);
+assert.equal(flightCatalog.limit, 6);
+assert.ok(flightCatalog.total > 1200);
+assert.equal(new Set(flightCatalog.items.map((item) => item.id)).size, flightCatalog.items.length);
+assert.ok(flightCatalog.items.every((item, i, rows) =>
+  Date.parse(item.departure) > Date.now() && (!i || rows[i - 1].departure <= item.departure),
+));
+const secondCatalogPage = await (await response("/api/v1/catalog/flights?cursor=6", 200)).json();
+assert.ok(secondCatalogPage.items.length > 0 &&
+  secondCatalogPage.items.every((item) => !flightCatalog.items.some((previous) => previous.id === item.id)));
+const laterCatalogPage = await (await response("/api/v1/catalog/flights?cursor=1200", 200)).json();
+assert.equal(laterCatalogPage.nextCursor, 1206);
+await response("/api/v1/catalog/flights?cursor=-1", 422);
+
+const hotelCatalogPage = await (await response("/api/v1/catalog/hotels", 200)).json();
+const largerHotelPage = await (await response("/api/v1/catalog/hotels?limit=12&cursor=12", 200)).json();
+assert.deepEqual([largerHotelPage.items.length, largerHotelPage.limit, largerHotelPage.offset, largerHotelPage.total], [12, 12, 12, hotelCatalogPage.total]);
+await response("/api/v1/catalog/hotels?limit=10000", 422);
+await response("/api/v1/catalog/hotels?destination=invalid", 422);
+assert.ok(hotelCatalogPage.items.length > 0 &&
+  hotelCatalogPage.items.every((item) => item.city && Array.isArray(item.amenities) && !("nightlyIDR" in item)));
+const firstProperty = hotelCatalogPage.items[0];
+assert.ok(Number.isInteger(firstProperty.startingNightlyIDR) && firstProperty.startingNightlyIDR > 0);
+const jakartaCatalog = await (await response("/api/v1/catalog/hotels?destination=CGK&limit=12", 200)).json();
+assert.ok(jakartaCatalog.items.length > 0 && jakartaCatalog.items.every(({ destination }) => destination === "CGK"));
+assert.equal(jakartaCatalog.total, jakartaCatalog.items.length);
+const overview = await (await response(`/api/v1/offers/${firstProperty.id}/overview`, 200)).json();
+assert.deepEqual([overview.address, overview.city, overview.amenities], [firstProperty.address, firstProperty.city, firstProperty.amenities]);
+assert.ok(overview.description);
+assert.deepEqual([overview.checkInTime, overview.checkOutTime], ["14:00", "11:00"]);
+assert.ok(overview.houseRules.includes("Rooms are smoke-free."));
+assert.deepEqual(overview.reviewSamples.map(({ score }) => score).sort(), [4, 5]);
+assert.deepEqual(firstProperty.sampleReviews, { average: 4.5, count: overview.reviewSamples.length });
+assert.deepEqual(overview.rooms.map(({ name, occupancy }) => [name, occupancy]), [["Double", 2], ["Family", 4]]);
+const familyRoom = overview.rooms.find(({ name }) => name === "Family");
+assert.equal(familyRoom.sizeM2, 40);
+assert.equal(familyRoom.bedSetup, "2 double beds");
+assert.ok(familyRoom.features.includes("Bathtub") && !("totalIDR" in familyRoom));
+const propertyURL = `/offers/${firstProperty.id}`;
+const roomURL = `${propertyURL}/rooms/${familyRoom.id}`;
+const propertyHTML = await (await response(propertyURL, 200)).text();
+for (const content of ["hotel-exterior.webp", "hotel-pavilion.webp", "hotel-twin-suite.webp", "Up to ",
+  "Bathtub", "Choose dates for rates", "Uluwatu", "House rules", "Frequently asked questions",
+  "Hotel facilities", "Room amenities", "Parking and transport", "luggage storage", "openstreetmap.org/export/embed.html"]) {
+  assert.ok(propertyHTML.includes(content), content);
+}
+assert.ok(!propertyHTML.includes("View room details") && !propertyHTML.includes("Illustrative room photo"));
+assert.ok(!propertyHTML.includes("View all") && !propertyHTML.includes("<dialog"));
+assert.match(propertyHTML, /aria-label="Choose a photo"/);
+assert.match(propertyHTML, /data-swipeable="true"/);
+assert.match(propertyHTML, /aria-keyshortcuts="ArrowLeft ArrowRight"/);
+assert.match(propertyHTML, /<h2 id="reviews">Reviews<\/h2>/);
+assert.doesNotMatch(propertyHTML, /Sample guest reviews/);
+assert.match(propertyHTML, /aria-label="Photo 1 of \d+: [^"]+"[^>]*aria-current="true"/);
+assert.doesNotMatch(propertyHTML, /gallery-strip|gallery-arrows/);
+const legacy = await response(search(roomURL, { ...hotels, back: "/" }), 307, { redirect: "manual" });
+const roomCard = new URL(legacy.headers.get("Location"), origin);
+assert.equal(roomCard.pathname, propertyURL);
+assert.equal(roomCard.hash, `#room-${familyRoom.id}`);
+assert.equal(roomCard.searchParams.get("check_in"), hotels.check_in);
+assert.equal(roomCard.searchParams.get("back"), "/");
+const datedRoom = await (await response(roomCard.pathname + roomCard.search, 200)).text();
+assert.ok(datedRoom.includes("Room only") && datedRoom.includes("Select room") && datedRoom.includes("See rates by night"));
+await response(`/offers/${hotelCatalogPage.items[1].id}/rooms/${familyRoom.id}`, 404);
+await response("/api/v1/catalog/hotels?cursor=invalid", 422);
+
+for (const [path, heading, first] of [
+  ["/", "Upcoming flights", flightCatalog.items[0]],
+  ["/flights", "Upcoming flights", flightCatalog.items[0]],
+  ["/hotels", "Explore hotels", firstProperty],
+]) {
+  const html = await (await response(path, 200)).text();
+  assert.ok(html.includes(heading) && html.includes(`href="/offers/${first.id}?`), path);
+}
+const jakartaHome = await (await response("/?stay_destination=CGK", 200)).text();
+assert.match(jakartaHome, /Explore hotels by destination/);
+assert.match(jakartaHome, /\/hotels\?destination=CGK/);
+assert.ok(jakartaHome.includes(`href="/offers/${jakartaCatalog.items[0].id}?`));
+assert.match(jakartaHome, /2(?:<!-- -->)? (?:<!-- -->)?reviews/);
+assert.doesNotMatch(jakartaHome, /sample reviews/);
+assert.match(jakartaHome, /per room per night/);
+assert.match(await (await response("/hotels?destination=CGK", 200)).text(), /Explore hotels in Jakarta/);
 const flightPage = await (await response(search("/api/v1/flights", flights), 200)).json();
 assert.equal(flightPage.items.length, 6);
 assert.equal(flightPage.nextCursor, 6);
 assert.ok(flightPage.items.every((row, i, rows) => !i || rows[i-1].priceIDR <= row.priceIDR));
+const firstFlight = flightPage.items[0];
+const lastDeparture = new Date(Math.max(...flightPage.items.map(({ departure }) => Date.parse(departure)))).toISOString();
+const afterArrival = await (await response(search("/api/v1/flights", { ...flights, depart_at_or_after: lastDeparture, limit: 24 }), 200)).json();
+assert.equal(afterArrival.items.length, afterArrival.total);
+assert.ok(afterArrival.total > 0 && afterArrival.total < flightPage.total &&
+  afterArrival.items.every(({ departure }) => Date.parse(departure) >= Date.parse(lastDeparture)));
+await response(search("/api/v1/flights", { ...flights, depart_at_or_after: "invalid" }), 422);
+const farePath = `/api/v1/offers/${firstFlight.id}/fares`;
+const fares = await (await response(`${farePath}?adults=3`, 200)).json();
+assert.deepEqual(fares.map(({ cabin, checkedBagKG }) => [cabin, checkedBagKG]), [["economy", 20], ["business", 30]]);
+assert.ok(fares.every((fare) => fare.originCity === "Jakarta" && fare.destinationCity === "Bali" &&
+  fare.partyTotalIDR === fare.priceIDR * 3 && fare.carryOnKG === 7));
+await response(`${farePath}?adults=10`, 422);
+const flightHTML = await (await response(`/offers/${firstFlight.id}?adults=3`, 200)).text();
+assert.ok(flightHTML.includes("Flight itinerary") && flightHTML.includes("Baggage allowance"));
+for (const content of ["Airport guide", "jakarta-airport.webp", "bali-airport.webp", "Frequently asked questions",
+  "Airport facilities", "Skytrain", "Nursing rooms", "itinerary-line"]) {
+  assert.ok(flightHTML.includes(content), content);
+}
+assert.match(flightHTML, /<h2 id="reviews">Reviews<\/h2>/);
+assert.doesNotMatch(flightHTML, /Sample airline reviews/);
+assert.ok(!flightHTML.includes("Simulated fare"));
+assert.match(flightHTML, /Select (?:<!-- -->)?Business/);
 const nextFlights = await (await response(search("/api/v1/flights",{...flights,cursor:6}), 200)).json();
 assert.ok(nextFlights.items.every((item) => !flightPage.items.some((previous) => previous.id === item.id)));
 const nonstop = await (await response(search("/api/v1/flights",{...flights,stops:0,depart_after:8,depart_before:18}), 200)).json();
@@ -62,6 +170,17 @@ const hotelPage = await (await response(search("/api/v1/hotels",hotels), 200)).j
 assert.equal(hotelPage.items.length,6);
 assert.equal(hotelPage.nextCursor,6);
 assert.ok(hotelPage.items.every((item) => item.totalIDR === item.nightlyIDR * 2));
+const propertyFilter = { ...hotels, group: "property" };
+const groupPages = await Promise.all([0, 6, 2000].map(async (cursor) =>
+  (await response(search("/api/v1/hotels", { ...propertyFilter, cursor }), 200)).json()));
+const grouped = groupPages.flatMap(({ items }) => items);
+assert.equal(grouped.length, new Set(grouped.map(({ id }) => id)).size);
+assert.ok(groupPages.every(({ total }) => total === grouped.length));
+assert.ok(grouped.length < hotelPage.total && grouped.every(({ room }) => room === "Double"));
+assert.deepEqual(grouped.find(({ id }) => id === firstProperty.id).sampleReviews, firstProperty.sampleReviews);
+assert.deepEqual(groupPages[2].items, []);
+const datedHotelsHTML = await (await response(search("/hotels", { ...hotels, limit: 12 }), 200)).text();
+assert.ok(datedHotelsHTML.includes(`1–${grouped.length} of ${grouped.length} results`));
 const filtered = await (await response(search("/api/v1/hotels",{...hotels,amenity:"pool",room:"Family",guests:4}),200)).json();
 assert.ok(filtered.items.length > 0 && filtered.items.every((item) => item.amenities.includes("pool") && item.occupancy >= 4));
 const needsMoreCapacity = await (await response(search("/api/v1/hotels",{...hotels,guests:12}),200)).json();
@@ -86,15 +205,21 @@ const draft = await (await response(airlineCatalog,201,{method:"POST",cookie:air
 assert.equal(draft.state,"draft");
 const flightOffer = `/api/v1/offers/${draft.id}`;
 await response(flightOffer,404);
+assert.deepEqual(await (await response(`${flightOffer}/fares`, 200)).json(), []);
 await response(`${hotelCatalog}/${draft.id}/publish`,404,{method:"POST",cookie:hotelCookie,body:{version:draft.version}});
 const updated = await (await response(`${airlineCatalog}/${draft.id}`,200,{method:"PUT",cookie:airlineCookie,body:{flight:{...flight,priceIDR:440000},version:draft.version}})).json();
 await response(`${airlineCatalog}/${draft.id}/publish`,409,{method:"POST",cookie:airlineCookie,body:{version:draft.version}});
 const published = await (await response(`${airlineCatalog}/${draft.id}/publish`,200,{method:"POST",cookie:airlineCookie,body:{version:updated.version}})).json();
 assert.equal((await (await response(flightOffer,200)).json()).priceIDR,440000);
+assert.deepEqual((await (await response(`${flightOffer}/overview`, 200)).json()).reviewSamples, []);
 await response(`${flightOffer}?adults=9`,404);
+const unavailableFares = await (await response(`${flightOffer}/fares?adults=9`, 200)).json();
+assert.equal(unavailableFares.length, 1);
+assert.ok(!("partyTotalIDR" in unavailableFares[0]) && !("checkedBagKG" in unavailableFares[0]));
 const archived = await (await response(`${airlineCatalog}/${draft.id}/archive`,200,{method:"POST",cookie:airlineCookie,body:{version:published.version}})).json();
 assert.equal(archived.state,"archived");
 await response(flightOffer,404);
+assert.deepEqual(await (await response(`${flightOffer}/fares`, 200)).json(), []);
 assert.ok((await (await response(airlineCatalog,200,{cookie:airlineCookie})).json()).some((item) => item.id === draft.id && item.state === "archived"));
 
 const stay = {
@@ -105,11 +230,50 @@ const stay = {
 const hotelDraft = await (await response(hotelCatalog,201,{method:"POST",cookie:hotelCookie,body:{hotel:stay}})).json();
 const hotelPublished = await (await response(`${hotelCatalog}/${hotelDraft.id}/publish`,200,{method:"POST",cookie:hotelCookie,body:{version:hotelDraft.version}})).json();
 const hotelOffer = `/api/v1/offers/${hotelDraft.id}`;
+const partnerRoomOverview = await (await response(`${hotelOffer}/overview`, 200)).json();
+assert.deepEqual(partnerRoomOverview.rooms[0].features, []);
+assert.ok(!("demoGallery" in partnerRoomOverview.rooms[0]) && !("sizeM2" in partnerRoomOverview.rooms[0]));
+assert.ok(!("checkInTime" in partnerRoomOverview) && !("description" in partnerRoomOverview));
+const singlePhotoHTML = await (await response(`/offers/${hotelDraft.id}`, 200)).text();
+assert.match(singlePhotoHTML, /aria-label="Hotel photos"/);
+assert.doesNotMatch(singlePhotoHTML, /aria-label="Choose a photo"|data-swipeable/);
+async function discoverStay(id) {
+  const listings = await (await response("/api/v1/catalog/hotels?destination=DPS&limit=24", 200)).json();
+  const property = listings.items.find((item) => item.id === id);
+  assert.ok(property, "published stay appears in its destination");
+  return property;
+}
+const baseListing = await discoverStay(hotelDraft.id);
+assert.equal(baseListing.startingNightlyIDR, stay.priceIDR);
+assert.equal(baseListing.sampleReviews, null);
+const seasonalRate = await (await response(`/api/v1/partners/${hotel}/rates`, 201, {
+  method: "POST", cookie: hotelCookie, body: {
+    offer: hotelDraft.id, variant: partnerRoomOverview.rooms[0].id,
+    begins: stay.from, ends: stay.until, priceIDR: 110000, terms: "Integration seasonal price",
+  },
+})).json();
+assert.equal((await discoverStay(hotelDraft.id)).startingNightlyIDR, 110000);
+await response(`/api/v1/partners/${hotel}/rates/${seasonalRate.id}/archive`, 200,
+  { method: "POST", cookie: hotelCookie, body: { version: seasonalRate.version } });
+assert.equal((await discoverStay(hotelDraft.id)).startingNightlyIDR, stay.priceIDR);
 await response(search(hotelOffer,{...hotels,check_out:stay.until}),200);
 await response(search(hotelOffer,hotels),404);
 await response(`${hotelCatalog}/${hotelDraft.id}/archive`,200,{method:"POST",cookie:hotelCookie,body:{version:hotelPublished.version}});
 
+const futureStay = await (await response(hotelCatalog, 201, {
+  method: "POST", cookie: hotelCookie, body: { hotel: {
+    ...stay, name: "Catalog integration future stay", from: dateIn(35), until: dateIn(36),
+  } },
+})).json();
+const futurePublished = await (await response(`${hotelCatalog}/${futureStay.id}/publish`, 200, {
+  method: "POST", cookie: hotelCookie, body: { version: futureStay.version },
+})).json();
+assert.ok(!("startingNightlyIDR" in await discoverStay(futureStay.id)));
+await response(`${hotelCatalog}/${futureStay.id}/archive`, 200, {
+  method: "POST", cookie: hotelCookie, body: { version: futurePublished.version },
+});
+
 for (const [path, params, heading] of [["/flights",flights,"Available outbound flights"],["/hotels",hotels,"Available stays"]]) {
   assert.ok((await (await response(search(path,params),200)).text()).includes(heading));
 }
-console.log("Catalog ownership, publish/archive, version conflicts, flight/hotel filters, pagination and all-night availability passed.");
+console.log("Public catalog browsing, ownership, publish/archive, version conflicts, filters, pagination and all-night availability passed.");

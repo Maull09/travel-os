@@ -4,3 +4,7 @@
 \ir 000004_hotels.sql
 \ir 000005_partner_rates.sql
 \ir 000006_trips.sql
+\ir 000007_room_details.sql
+\ir 000008_offer_presentation.sql
+\ir 000009_offer_guides.sql
+\ir 000010_property_facilities.sql

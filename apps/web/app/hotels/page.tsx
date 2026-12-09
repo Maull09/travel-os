@@ -1,67 +1,74 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { HotelCard } from "../offer-cards";
+import { CatalogPageOptions, CatalogPagination } from "../catalog-pagination";
 import { SearchForm } from "../search-form";
-import { catalogRequest, hotelFields, localDate, money, pickParams, resultPage, searchHref, value, type Destination, type Hotel } from "../marketplace";
+import { ResultControls } from "../search-results";
+import { PhotoCredits } from "../travel-photos";
+import { browsePage, catalogRequest, dayDifference, displayDate, hotelFields, localDate, pickParams, resultPage, searchHref, value, type Destination, type Hotel, type Property } from "../marketplace";
 
 export const metadata: Metadata = { title: "Hotels | TravelOS" };
 
 export default async function Hotels({ searchParams }: PageProps<"/hotels">) {
   const params = await searchParams;
   const now = new Date().toISOString();
-  const destinations = (await catalogRequest<Destination[]>("/destinations")) ?? [];
-  const destination = value(params,"destination").toUpperCase();
-  const checkIn = value(params,"check_in");
-  const checkOut = value(params,"check_out");
-  const searched = !!(destination || checkIn || checkOut);
-  const zone = destinations.find(({ code }) => code === destination)?.timezone ?? "Asia/Jakarta";
-  const invalid = searched && (!destination || checkIn < localDate(now,zone) || checkOut <= checkIn);
-  const page = searched && !invalid ? await resultPage<Hotel>("/hotels",params) : null;
-  const property = value(params,"property");
-  const roomOptions = property && page?.items.some((item) => item.id === property)
-    ? await catalogRequest<Hotel[]>(searchHref(`/offers/${encodeURIComponent(property)}`,pickParams(params,hotelFields)))
-    : null;
-  const properties = new Map<string,Hotel>();
-  for (const hotel of page?.items ?? []) {
-    const previous = properties.get(hotel.id);
-    if (!previous || hotel.nightlyIDR < previous.nightlyIDR) properties.set(hotel.id,hotel);
-  }
-
+  const destination = value(params, "destination").toUpperCase();
+  const checkIn = value(params, "check_in");
+  const checkOut = value(params, "check_out");
+  const searched = !!(checkIn || checkOut);
+  const [knownDestinations, catalog] = await Promise.all([
+    catalogRequest<Destination[]>("/destinations"),
+    searched ? null : browsePage<Property & { city: string }>("hotels", params),
+  ]);
+  const destinations = knownDestinations ?? [];
+  const place = destinations.find(({ code }) => code === destination);
+  const nights = dayDifference(checkIn, checkOut);
+  const invalid = !destination || checkIn < localDate(now, place?.timezone ?? "Asia/Jakarta") || !(nights > 0 && nights <= 30);
+  const page = searched && !invalid ? await resultPage<Hotel>("/hotels", { ...params, group: "property" }) : null;
+  const detailParams = pickParams(params, hotelFields);
+  const back = searchHref("/hotels", params);
+  const guests = value(params, "guests", "2");
+  const rooms = value(params, "rooms", "1");
   return (
     <main id="main-content" className="marketplace results-page">
-      <h1>Find hotels</h1>
-      <SearchForm key={searchHref("/hotels",params)} mode="hotels" destinations={destinations} params={params} now={now} filters />
-      {searched && <div className="results-actions">
-        <Link href={searchHref("/hotels",pickParams(params,hotelFields))}>Clear filters</Link>
-        <Link href={`/login?${new URLSearchParams({returnTo:searchHref("/hotels",params)})}`}>Sign in and return to results</Link>
-      </div>}
-      {!searched && <p>Choose a destination, stay dates, and room count to find simulated stays.</p>}
-      {searched && !page && <p role="alert" className="form-error">Check the destination, dates, occupancy and filters, then search again.</p>}
-      {page && <section aria-label="Hotel results">
-        <h2>Available stays</h2>
-        {!page.items.length && <p>No rooms match your full stay. Try changing the dates, filters or number of rooms.</p>}
-        <ul className="offer-list">{[...properties.values()].map((hotel) => (
-          <li key={hotel.id} className="offer-card" id={`hotel-${hotel.id}`}>
-            <div><h3>{hotel.name}</h3><p>{hotel.address}</p><p>{hotel.amenities.join(" · ")}</p></div>
-            <div className="offer-price">
-              <strong>{money.format(hotel.nightlyIDR)}</strong><span>from, per room per night</span>
-              <span>{money.format(hotel.totalIDR)} total for this stay</span>
-              {property === hotel.id
-                ? <Link href={searchHref("/hotels",{...params,property:undefined})+`#hotel-${hotel.id}`}>Hide rooms</Link>
-                : <Link className="market-button" href={searchHref("/hotels",{...params,property:hotel.id})+`#hotel-${hotel.id}`}>View rooms</Link>}
-            </div>
-            {property === hotel.id && <div className="room-options">
-              <h4>Rooms for your dates</h4>
-              {roomOptions?.length ? <ul>{roomOptions.map((room) => <li key={room.roomID}>
-                <strong>{room.room}</strong> · Up to {room.occupancy} guests per room
-                <p>{money.format(room.nightlyIDR)} per room per night · {money.format(room.totalIDR)} stay total</p>
-                <p>{room.terms}</p>
-                <Link href={searchHref(`/offers/${room.id}`,{...pickParams(params,hotelFields),roomID:room.roomID,back:searchHref("/hotels",params)})}>Open room offer</Link>
-              </li>)}</ul> : <p role="status">These rooms are no longer available for the dates and occupancy selected.</p>}
-            </div>}
-          </li>
-        ))}</ul>
-        {page.nextCursor !== null && <Link className="market-button secondary-button" href={searchHref("/hotels",{...params,property:undefined,cursor:String(page.nextCursor)})}>Load more</Link>}
+      <div className="market-heading">
+        <h1>Find hotels</h1>
+        <p>Explore places to stay, then choose your dates for room rates and availability.</p>
+      </div>
+      <details key={back} className="search-editor" open={(searched && invalid) || undefined}>
+        <summary><span><strong>{place ? place.city : "Search by destination and dates"}</strong>
+          {searched && !invalid && <small>{displayDate(checkIn)} to {displayDate(checkOut)} · {nights} {nights === 1 ? "night" : "nights"}
+            {" · "}{guests} {guests === "1" ? "guest" : "guests"} · {rooms} {rooms === "1" ? "room" : "rooms"}</small>}
+        </span><span className="search-edit-action">{searched ? "Edit search" : "Search hotels"}</span></summary>
+        <SearchForm mode="hotels" destinations={destinations} params={params} now={now} preserveFilters />
+      </details>
+      {!searched && <section className="catalog-section" id="catalog" aria-labelledby="hotel-catalog-title">
+        <div className="catalog-heading"><h2 id="hotel-catalog-title">{place ? `Explore hotels in ${place.city}` : "Explore hotels"}</h2>
+          {destination && <Link className="quiet-link" href={searchHref("/hotels", { ...params, destination: undefined, cursor: undefined })}>All destinations</Link>}
+        </div>
+        {!catalog
+          ? <p className="catalog-empty">This catalog page is unavailable. <Link href="/hotels">Return to the first page</Link>.</p>
+          : <>
+            <CatalogPageOptions path="/hotels" params={params} page={catalog} />
+            {!catalog.total && catalog.offset === 0 && <p className="catalog-empty">No hotels are listed right now.</p>}
+            <ul className="offer-list">{catalog.items.map((property) =>
+              <HotelCard key={property.id} property={property} city={property.city} back={back} params={detailParams} />)}
+            </ul>
+            <CatalogPagination path="/hotels" params={params} page={catalog} />
+          </>}
       </section>}
+      {searched && !page && <p role="alert" className="form-error">Check the destination, dates, occupancy and filters, then search again.</p>}
+      {searched && !invalid && <ResultControls mode="hotels" params={params} base={{ ...detailParams, limit: params.limit }} back={back} />}
+      {page && <section className="catalog-section" id="catalog" aria-labelledby="hotel-results-title">
+        <div className="catalog-heading"><h2 id="hotel-results-title">Available stays</h2></div>
+        <CatalogPageOptions path="/hotels" params={params} page={page} />
+        {!page.total && page.offset === 0 && <p className="catalog-empty">No rooms match your stay. Edit the dates, change the number of rooms or clear the filters.</p>}
+        <ul className="offer-list">{page.items.map((hotel) =>
+          <HotelCard key={hotel.id} property={hotel} city={place?.city} rate={hotel} back={back} params={detailParams} />)}
+        </ul>
+        <CatalogPagination path="/hotels" params={params} page={page} />
+      </section>}
+      <PhotoCredits />
     </main>
   );
 }

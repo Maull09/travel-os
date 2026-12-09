@@ -5,21 +5,47 @@ export type Flight = {
   departure: string; arrival: string; originZone: string; destinationZone: string;
   stops: number; cabin: string; priceIDR: number; available: number; durationMinutes: number;
   terms: string;
+  originCity: string; destinationCity: string; carryOnKG?: number; checkedBagKG?: number; partyTotalIDR?: number;
 };
-export type Hotel = {
-  id: string; roomID: string; name: string; address: string; room: string; destination: string; timezone: string;
-  occupancy: number; amenities: string[]; nightlyIDR: number; totalIDR: number; terms: string;
+export type Property = {
+  id: string; name: string; address: string; destination: string; amenities: string[];
+  startingNightlyIDR?: number;
+  sampleReviews?: { average: number; count: number } | null;
 };
-export type Page<T> = { items: T[]; nextCursor: number | null };
+export type Hotel = Property & {
+  roomID: string; room: string; timezone: string; occupancy: number; nightlyIDR: number; totalIDR: number; terms: string;
+  nightlyRates?: { date: string; nightlyIDR: number }[];
+};
+export type RoomOverview = {
+  id: string; name: string; occupancy: number; features: string[];
+  description?: string; bedSetup?: string; sizeM2?: number; view?: string; demoGallery?: "double" | "family";
+};
+export type OfferOverview = {
+  kind: "airline" | "hotel"; name: string; location: string; variants: string[]; rooms: RoomOverview[];
+  address?: string; city?: string; timezone?: string; amenities: string[];
+  description?: string; checkInTime?: string; checkOutTime?: string;
+  houseRules: string[]; reviewSamples: ReviewSample[];
+};
+export type ReviewSample = { id: string; score: number; title: string; body: string; travelerType: string };
+export type Page<T> = { items: T[]; nextCursor: number | null; total: number; offset: number; limit: number };
+export const pageSizes = [6, 12, 24];
 
-export async function resultPage<T>(path: string, params: SearchParams) {
-  const cursor = Number(value(params, "cursor", "0"));
-  if (!Number.isInteger(cursor) || cursor < 0 || cursor > 54) return null;
-  const page = await catalogRequest<Page<T>>(searchHref(path, {
-    ...params, cursor: undefined, limit: String(cursor + 6),
+export function browsePage<T>(kind: "flights" | "hotels", params: SearchParams = {}) {
+  return catalogRequest<Page<T>>(searchHref(`/catalog/${kind}`, {
+    ...pageParams(params), destination: kind === "hotels" ? value(params, "destination") : undefined,
   }));
-  if (page && page.nextCursor !== null && page.nextCursor > 54) page.nextCursor = null;
-  return page;
+}
+
+export function resultPage<T>(path: string, params: SearchParams) {
+  return catalogRequest<Page<T>>(searchHref(path, { ...params, ...pageParams(params) }));
+}
+
+function pageParams(params: SearchParams) {
+  const size = Number(value(params, "limit"));
+  const limit = pageSizes.includes(size) ? size : pageSizes[0];
+  const cursor = Number(value(params, "cursor", "0"));
+  const offset = Number.isSafeInteger(cursor) && cursor > 0 ? Math.floor(cursor / limit) * limit : 0;
+  return { cursor: String(offset), limit: String(limit) };
 }
 
 export function value(params: SearchParams, key: string, fallback = "") {
@@ -55,11 +81,52 @@ export function localDate(iso: string, zone: string) {
 }
 
 export function localTime(iso: string, zone: string) {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+  }).format(new Date(iso));
+}
+
+export function scheduleTime(iso: string, zone: string) {
+  const date = new Date(iso);
+  return {
+    clock: new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" }).format(date),
+    day: new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short" }).format(date),
+  };
+}
+
+export function displayDate(day: string) {
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? day : new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC", day: "numeric", month: "short",
+  }).format(date);
+}
+
+export function dayDifference(from: string, to: string) {
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000;
+}
+
+export function cabinLabel(cabin: string) {
+  return cabin.charAt(0).toUpperCase() + cabin.slice(1).replaceAll("_", " ");
+}
+
+export function flightDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+export function offerAnchor(id: string) {
+  return `offer-${id}`;
+}
+
+export function propertyLocation(city: string, address?: string) {
+  return address && address !== city ? `${city} · ${address}` : city;
 }
 
 export const flightFields = ["trip", "origin", "destination", "departure_date", "return_date", "adults", "cabin","draft","replace"];
 export const hotelFields = ["destination", "check_in", "check_out", "guests", "rooms","draft","replace"];
+export const stayFields = ["check_in", "check_out", "guests", "rooms"];
+export const flightFilters = ["stops", "airline", "depart_after", "depart_before", "min_price", "max_price", "sort"];
+export const hotelFilters = ["amenity", "room", "min_price", "max_price", "sort"];
 
 export function pickParams(params: SearchParams, fields: string[]): SearchParams {
   return Object.fromEntries(fields.map((key) => [key, params[key]]));

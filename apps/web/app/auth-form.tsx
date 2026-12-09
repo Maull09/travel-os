@@ -48,7 +48,7 @@ export function AuthForm({ mode, returnTo, registered }: Props) {
     <>
       <h1>{register ? "Create an account" : "Sign in"}</h1>
       {registered && <p role="status">You can now sign in. If you already had an account, use your existing password.</p>}
-      {register && <p>Use a test email and a password unique to this sandbox.</p>}
+      {register && <p>Use a test email and a unique password.</p>}
       <form method="post" action={`/api/v1/auth/${mode}`} onSubmit={submit} className="identity-form" aria-busy={pending}>
         <fieldset disabled={pending}>
           {register && (
@@ -73,7 +73,7 @@ export function AuthForm({ mode, returnTo, registered }: Props) {
         {error && <p role="alert" className="form-error">{error}</p>}
       </form>
       <p><Link href={`/${register ? "login" : "register"}?${returnQuery}`}>
-        {register ? "Already have an account? Sign in" : "Create a sandbox account"}
+        {register ? "Already have an account? Sign in" : "Create an account"}
       </Link></p>
     </>
   );

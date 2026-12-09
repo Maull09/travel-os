@@ -35,10 +35,13 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, origin string) {
 	mux.HandleFunc("POST /api/v1/partners/{partner}/rates/{rate}/{action}", s.catalog)
 	mux.HandleFunc("GET /api/v1/partners/{partner}/rate-targets", s.catalog)
 	mux.HandleFunc("GET /api/v1/destinations", s.destinations)
+	mux.HandleFunc("GET /api/v1/catalog/flights", s.browseFlights)
+	mux.HandleFunc("GET /api/v1/catalog/hotels", s.browseHotels)
 	mux.HandleFunc("GET /api/v1/flights", s.flights)
 	mux.HandleFunc("GET /api/v1/hotels", s.hotels)
 	mux.HandleFunc("GET /api/v1/offers/{id}", s.offer)
 	mux.HandleFunc("GET /api/v1/offers/{id}/overview", s.overview)
+	mux.HandleFunc("GET /api/v1/offers/{id}/fares", s.flightFares)
 }
 
 type listing struct {

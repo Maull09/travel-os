@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { FlightCard } from "../offer-cards";
+import { CatalogPageOptions, CatalogPagination } from "../catalog-pagination";
 import { SearchForm } from "../search-form";
-import { catalogRequest, flightFields, localDate, localTime, money, pickParams, resultPage, searchHref, value, type Destination, type Flight, type SearchParams } from "../marketplace";
+import { ResultControls } from "../search-results";
+import { PhotoCredits } from "../travel-photos";
+import { browsePage, cabinLabel, catalogRequest, displayDate, flightFields, localDate, money, pickParams, resultPage, searchHref, value, type Destination, type Flight, type SearchParams } from "../marketplace";
 
 export const metadata: Metadata = { title: "Flights | TravelOS" };
 
@@ -45,58 +49,71 @@ export default async function Flights({ searchParams }: PageProps<"/flights">) {
     else stale = true;
   }
   const returning = !!(round && outbound);
-  const api = returning
-    ? { ...params, origin: destination, destination: origin, departure_date: returnDate }
-    : params;
+  const api = returning && outbound
+    ? { ...params, origin: destination, destination: origin, departure_date: returnDate, depart_at_or_after: outbound.arrival }
+    : { ...params, depart_at_or_after: undefined };
   const page = searched && !invalid && !(outbound && (!round || inbound))
     ? await resultPage<Flight>("/flights",api)
     : null;
-  const clear = searchHref("/flights",pickParams(params,flightFields));
-  const results = page?.items.filter((item) => !returning || !outbound || Date.parse(item.departure) >= Date.parse(outbound.arrival)) ?? [];
+  const catalog = searched ? null : await browsePage<Flight>("flights", params);
+  const back = searchHref("/flights", params);
+  const base = pickParams(params, returning ? [...flightFields, "outbound", "outbound_price"] : flightFields);
+  const place = (code: string) => destinations.find((item) => item.code === code)?.city ?? code;
+  const adults = value(params, "adults", "1");
+  const searchLabel = searched && !invalid ? `${place(origin)} to ${place(destination)}` : "Search by route and dates";
+  const searchDates = round && returnDate ? `${displayDate(departure)} to ${displayDate(returnDate)}` : displayDate(departure);
 
   return (
     <main id="main-content" className="marketplace results-page">
-      <h1>Find flights</h1>
-      <SearchForm key={searchHref("/flights",params)} mode="flights" destinations={destinations} params={params} now={now} filters />
-      {searched && <div className="results-actions">
-        <Link href={clear}>Clear filters</Link>
-        <Link href={`/login?${new URLSearchParams({returnTo: searchHref("/flights",params)})}`}>Sign in and return to results</Link>
-      </div>}
+      <div className="market-heading">
+        <h1>Find flights</h1>
+        <p>Browse upcoming departures or search for a specific route and date.</p>
+      </div>
+      <details key={back} className="search-editor" open={invalid || undefined}>
+        <summary><span><strong>{searchLabel}</strong>{searched && !invalid &&
+          <small>{searchDates} · {adults} {adults === "1" ? "adult" : "adults"} · {cabinLabel(value(params, "cabin", "economy"))}</small>
+        }</span><span className="search-edit-action">{searched ? "Edit search" : "Search flights"}</span></summary>
+        <SearchForm mode="flights" destinations={destinations} params={params} now={now} preserveFilters />
+      </details>
       {stale && <p role="alert" className="form-error">The selected fare changed or is no longer available. Choose a current result.</p>}
       {outbound && <section className="selection-summary" aria-label="Flight selection">
         <h2>{returning && !inbound ? "Outbound selected" : "Flight selection"}</h2>
         <p>{outbound.airline} {outbound.number} · {outbound.origin} to {outbound.destination} · {money.format(outbound.priceIDR)} per adult</p>
         {inbound && <p>{inbound.airline} {inbound.number} · {inbound.origin} to {inbound.destination} · {money.format(inbound.priceIDR)} per adult</p>}
-        <p>Selected for this search. No reservation has been made.</p>
         <Link href={searchHref("/flights",{...params,outbound:undefined,outbound_price:undefined,inbound:undefined,inbound_price:undefined,cursor:undefined})}>Change outbound selection</Link>
       </section>}
-      {!searched && <p>Enter a route and travel dates to see available simulated flights.</p>}
+      {!searched && <section className="catalog-section" id="catalog" aria-labelledby="flight-catalog-title">
+        <div className="catalog-heading"><h2 id="flight-catalog-title">Upcoming flights</h2></div>
+        {!catalog
+          ? <p className="catalog-empty">This catalog page is unavailable. <Link href="/flights">Return to the first page</Link>.</p>
+          : <>
+            <CatalogPageOptions path="/flights" params={params} page={catalog} />
+            {!catalog.total && catalog.offset === 0 && <p className="catalog-empty">No upcoming flights are listed right now.</p>}
+            <ul className="offer-list">{catalog.items.map((flight) =>
+              <FlightCard key={flight.id} flight={flight} params={pickParams(params, ["draft", "replace"])} back={back} />)}
+            </ul>
+            <CatalogPagination path="/flights" params={params} page={catalog} />
+          </>}
+      </section>}
       {searched && (invalid || (!page && !(outbound && (!round || inbound)))) &&
         <p role="alert" className="form-error">Check the airports, dates and filters, then search again.</p>}
-      {page && <section aria-label={returning ? "Return flights" : "Outbound flights"}>
-        <h2>{returning ? "Choose your return flight" : "Available outbound flights"}</h2>
-        {!results.length && <p>No matching flights here. Try another date or clear the filters.</p>}
-        <ul className="offer-list">{results.map((flight) => {
+      {searched && !invalid && !(outbound && (!round || inbound)) && <ResultControls mode="flights" params={params} base={{ ...base, limit: params.limit }} back={back} />}
+      {outbound && (!round || inbound) && <Link className="quiet-link" href={`/login?${new URLSearchParams({ returnTo: back })}`}>Sign in and return to results</Link>}
+      {page && <section className="catalog-section" id="catalog" aria-labelledby="flight-results-title">
+        <div className="catalog-heading"><h2 id="flight-results-title">{returning ? "Choose your return flight" : "Available outbound flights"}</h2></div>
+        <CatalogPageOptions path="/flights" params={params} page={page} />
+        {!page.total && page.offset === 0 && <p className="catalog-empty">No flights match these filters. Edit your dates or clear the applied filters.</p>}
+        <ul className="offer-list">{page.items.map((flight) => {
           const href = returning
             ? searchHref("/flights",{...params,inbound:flight.id,inbound_price:String(flight.priceIDR),cursor:undefined})
             : searchHref("/flights",{...params,outbound:flight.id,outbound_price:String(flight.priceIDR),inbound:undefined,inbound_price:undefined,cursor:undefined});
-          return <li key={flight.id} className="offer-card">
-            <div>
-              <h3>{flight.airline} <small>{flight.number}</small></h3>
-              <p>{localTime(flight.departure,flight.originZone)} {flight.origin} → {localTime(flight.arrival,flight.destinationZone)} {flight.destination}</p>
-              <p>{Math.floor(flight.durationMinutes/60)}h {flight.durationMinutes%60}m · {flight.stops ? `${flight.stops} stop${flight.stops === 1 ? "" : "s"}` : "Nonstop"} · {flight.cabin.replaceAll("_"," ")}</p>
-              <details><summary>View details</summary><p>Times are local. Departs in {flight.originZone} and arrives in {flight.destinationZone}. Simulated fare.</p>
-                <Link href={searchHref(`/offers/${flight.id}`,{...pickParams(params,["cabin","adults","draft","replace"]),back:searchHref("/flights",params)})}>Open flight offer</Link>
-              </details>
-            </div>
-            <div className="offer-price">
-              <strong>{money.format(flight.priceIDR)}</strong><span>per adult</span>
-              <Link className="market-button" href={href}>{returning ? "Select return" : "Select outbound"}</Link>
-            </div>
-          </li>;
+          return <FlightCard key={flight.id} flight={flight} back={back}
+            params={pickParams(params, ["adults", "draft", "replace"])}
+            select={{ href, label: returning ? "Select return" : "Select outbound" }} />;
         })}</ul>
-        {page.nextCursor !== null && <Link className="market-button secondary-button" href={searchHref("/flights",{...params,cursor:String(page.nextCursor)})}>Load more</Link>}
+        <CatalogPagination path="/flights" params={params} page={page} />
       </section>}
+      <PhotoCredits />
     </main>
   );
 }

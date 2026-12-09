@@ -16,6 +16,16 @@ INSERT INTO public.partners (id, name, kind) VALUES
     (md5('travelos-v1-hotel')::uuid, 'Island Stays', 'hotel')
 ON CONFLICT DO NOTHING;
 
+INSERT INTO public.catalog_review_samples (id,airline_id,score,title,body,traveler_type)
+SELECT md5(airline || title)::uuid,md5(airline)::uuid,score,title,body,traveler_type
+FROM (VALUES
+    ('travelos-v1-sky',5,'Easy to compare cabins','I could see the baggage allowance alongside the fare before choosing a cabin.','Solo traveler'),
+    ('travelos-v1-sky',4,'Good departure options','The morning flight left enough time to reach the hotel after arrival.','Couple'),
+    ('travelos-v1-cloud',4,'A convenient schedule','The afternoon departure worked well for our plans.','Couple'),
+    ('travelos-v1-cloud',5,'Clear baggage details','The cabin and checked baggage allowances made it easy to pack.','Solo traveler')
+) AS samples(airline,score,title,body,traveler_type)
+ON CONFLICT DO NOTHING;
+
 CREATE TEMP TABLE seed_flights ON COMMIT DROP AS
 SELECT md5(concat_ws('/', 'travelos-v1-flight', routes.origin, routes.destination, :'seed_date'::date + day, hour))::uuid AS id,
        md5(CASE WHEN hour % 2 = 1 THEN 'travelos-v1-sky' ELSE 'travelos-v1-cloud' END)::uuid AS partner,
@@ -40,6 +50,12 @@ INSERT INTO public.flight_inventory (flight_instance_id,cabin,price_idr,capacity
 SELECT id, cabin, 800000 + 25000 * hour + 15000 * (day % 7) + supplement, 30
 FROM seed_flights CROSS JOIN (VALUES ('economy',0),('business',900000)) AS fares(cabin,supplement)
 ON CONFLICT DO NOTHING;
+UPDATE public.flight_inventory AS inventory
+SET carry_on_kg=COALESCE(inventory.carry_on_kg,7),
+    checked_bag_kg=COALESCE(inventory.checked_bag_kg,CASE inventory.cabin WHEN 'business' THEN 30 ELSE 20 END)
+FROM seed_flights
+WHERE inventory.flight_instance_id=seed_flights.id AND inventory.cabin IN ('economy','business')
+  AND (inventory.carry_on_kg IS NULL OR inventory.checked_bag_kg IS NULL);
 
 CREATE TEMP TABLE seed_hotels ON COMMIT DROP AS
 SELECT md5(concat_ws('/', 'travelos-v1-property', cities.city, item))::uuid AS id,
@@ -56,14 +72,75 @@ SELECT id, city_name || ' ' || (ARRAY['Courtyard','Hideaway','Terrace','House'])
        city, city_name, timezone, CASE WHEN item % 2 = 0 THEN ARRAY['wifi','pool'] ELSE ARRAY['wifi','breakfast','parking'] END
 FROM seed_hotels
 ON CONFLICT DO NOTHING;
+UPDATE public.properties AS property
+SET amenities = property.amenities || ARRAY(
+    SELECT facility
+    FROM unnest(ARRAY['parking','restaurant','24-hour front desk','luggage storage','laundry'] ||
+        CASE WHEN seed_hotels.item % 2 = 0 THEN ARRAY['fitness center','terrace']
+            ELSE ARRAY['garden','coffee shop'] END) AS extra(facility)
+    WHERE NOT facility = ANY(property.amenities)
+)
+FROM seed_hotels
+WHERE property.id=seed_hotels.id;
+UPDATE public.properties AS property
+SET description=COALESCE(property.description,
+        CASE (seed_hotels.item-1)%4
+            WHEN 0 THEN 'A courtyard stay in ' || seed_hotels.city_name || ' with double and family room options.'
+            WHEN 1 THEN 'A quiet base in ' || seed_hotels.city_name || ' with double and family room options.'
+            WHEN 2 THEN 'A terrace-style stay in ' || seed_hotels.city_name || ' with double and family room options.'
+            ELSE 'A compact guesthouse in ' || seed_hotels.city_name || ' with double and family room options.'
+        END),
+    check_in_time=COALESCE(property.check_in_time,'14:00'::time),
+    check_out_time=COALESCE(property.check_out_time,'11:00'::time),
+    house_rules=CASE WHEN cardinality(property.house_rules)=0
+      THEN ARRAY['Rooms are smoke-free.','Quiet hours are 22:00 to 07:00.']
+      ELSE property.house_rules END
+FROM seed_hotels
+WHERE property.id=seed_hotels.id
+  AND (property.description IS NULL OR property.check_in_time IS NULL OR property.check_out_time IS NULL OR cardinality(property.house_rules)=0);
+
+INSERT INTO public.catalog_review_samples (id,property_id,score,title,body,traveler_type)
+SELECT md5(seed_hotels.id::text || samples.title)::uuid,seed_hotels.id,
+       4 + ((seed_hotels.item + samples.offset_score) % 2),samples.title,samples.body,samples.traveler_type
+FROM seed_hotels CROSS JOIN (VALUES
+    ('Comfortable for a short stay','The double room had a desk and enough space for a weekend bag.','Couple',0),
+    ('Room for the family','The two beds and the seating area worked well for our family.','Family',1)
+) AS samples(title,body,traveler_type,offset_score)
+ON CONFLICT DO NOTHING;
 INSERT INTO public.room_types (id,property_id,name,occupancy)
 SELECT md5(id::text || room)::uuid,id,room,occupancy
 FROM seed_hotels CROSS JOIN (VALUES ('Double',2),('Family',4)) AS rooms(room,occupancy)
 ON CONFLICT DO NOTHING;
+UPDATE public.room_types AS room
+SET description=details.description, bed_setup=details.bed_setup, size_m2=details.size_m2,
+    room_view=details.room_view, features=details.features, demo_gallery=details.demo_gallery
+FROM seed_hotels
+CROSS JOIN (VALUES
+    ('Double', 'A room for two with a double bed and a desk.', '1 double bed', 24, 'Courtyard',
+        ARRAY['Wi-Fi','Air conditioning','Private bathroom','Walk-in shower','Desk'], 'double'),
+    ('Family', 'A larger room for up to four guests with two double beds and a seating area.', '2 double beds', 40, 'Garden',
+        ARRAY['Wi-Fi','Air conditioning','Private bathroom','Bathtub','Mini fridge','Seating area'], 'family')
+) AS details(name,description,bed_setup,size_m2,room_view,features,demo_gallery)
+WHERE room.property_id=seed_hotels.id AND room.id=md5(seed_hotels.id::text || details.name)::uuid
+  AND room.demo_gallery IS NULL;
+UPDATE public.room_types AS room
+SET features = room.features || ARRAY(
+    SELECT amenity
+    FROM unnest(ARRAY['TV','Blackout curtains','Wardrobe','Safe','Hair dryer','Kettle']) AS extra(amenity)
+    WHERE NOT amenity = ANY(room.features)
+    LIMIT greatest(0, 24 - cardinality(room.features))
+)
+FROM seed_hotels
+WHERE room.property_id=seed_hotels.id AND room.demo_gallery IS NOT NULL;
 INSERT INTO public.rate_plans (room_type_id,price_idr,terms)
-SELECT md5(id::text || room)::uuid,450000 + item * 60000 + supplement,'Simulated nightly rate'
+SELECT md5(id::text || room)::uuid,450000 + item * 60000 + supplement,'Room only'
 FROM seed_hotels CROSS JOIN (VALUES ('Double',0),('Family',240000)) AS rooms(room,supplement)
 ON CONFLICT DO NOTHING;
+
+UPDATE public.rate_plans AS rate
+SET terms='Room only'
+FROM public.room_types AS room JOIN seed_hotels ON seed_hotels.id=room.property_id
+WHERE rate.room_type_id=room.id AND room.demo_gallery IS NOT NULL AND rate.terms='Simulated nightly rate';
 INSERT INTO public.room_night_inventory (room_type_id,stay_date,capacity)
 SELECT md5(id::text || room)::uuid,:'seed_date'::date + day,8
 FROM seed_hotels CROSS JOIN (VALUES ('Double'),('Family')) AS rooms(room)
