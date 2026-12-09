@@ -79,6 +79,7 @@ Routes are proposed Next.js UI routes, not REST endpoints. All private routes en
 | /flights | Public | 1 | Flight search/results |
 | /hotels | Public | 1 | Hotel search/results |
 | /offers/[id] | Public | 1 | Typed flight/hotel detail |
+| /offers/[id]/rooms/[roomId] | Public | 1 | Existing room link that opens the matching hotel card |
 | /login, /register | Public | 1 | Customer authentication |
 | /trips | Customer | 1 | Saved drafts |
 | /trips/[id] | Customer | 1 | Trip editor |
@@ -104,35 +105,81 @@ Routes are proposed Next.js UI routes, not REST endpoints. All private routes en
 | /admin/incidents | Admin | 2 | Failed workflow overview |
 
 ## Page specifications
-Each action below requires server validation when it changes persistent state. Read-only filter changes update URL and reset pagination. Mutations show pending state and disable repeated submission; failed mutations preserve safe inputs. Buttons named here are required unless phase-gated.
+
+These specifications describe the target experience and preserve the phases in the route inventory and roadmap. A proposed section ships when its required data, permissions and actions are available. The copy below gives examples in the current English UI. Keep labels consistent across pages and use the same terms for a draft estimate, checkout quote and confirmed booking.
+
+### Shared page rules
+
+| Concern | Requirement |
+|---|---|
+| Reading order | Lead with the current decision and its primary action. Place comparison facts beside the relevant offer. Reveal long policies, secondary amenities and technical evidence on demand. Keep status, price basis and consequential terms visible. |
+| Navigation | Use breadcrumbs for nested pages and one clear way back. Keep safe search inputs, filters, sort and pagination in the URL. Return to the originating card when it still exists. When editing filters, reset to page one and preserve the primary search and page size. Resume sign-in at a validated internal URL. |
+| Responsive layout | At 320 px stack content in its reading order. Use a short search summary and an Edit action when a full form would displace results. Move filters into a labeled sheet when space is limited. A sticky action must leave the last control, focused content and the total visible. Operational tables may scroll horizontally in a labeled region. |
+| Loading and recovery | Reserve space for images and results. Show loading, empty, unavailable and service error separately. Preserve safe inputs on retry, keep status announcements concise and show a recovery action beside the affected area. Use inline feedback for errors the user still needs to resolve. |
+| Actions | Server validation governs every persistent action. Disable repeated submission while pending and recover through the existing operation. Confirm destructive actions with the object name and consequence. Keyboard order follows reading order, with visible focus and focus restoration after closing a disclosure or sheet. |
+| Photography | Use licensed, locally served photos and responsive sizes. Use actual property or room media when supplied. Label third-party property imagery together as a photo reference gallery and credit the original subject, photographer, source and license in Photo credits. Keep literal alt text for informative images and empty alt text for purely decorative repeats. |
+| Data | Display supplied prices, availability, facilities and policies. Use “Reviews” and plain review counts in the marketplace, with card counts linking to the review section. Keep fixture provenance in the data and documentation. Use integer IDR from the server, local airport times for flights and local property dates for stays. Show the price basis whenever prices appear. |
+| Affordances | Use color, surface changes and clear control shapes on hover. Keep the in-place keyboard focus ring and persistent emphasis for ordinary text links. Hover never introduces an underline. |
+
+### Reference patterns
+
+Reference review dated 9 December 2026. The examples cover public product pages and published help. Partner controls and Admin permissions are specified from TravelOS contracts.
+
+| Reference | Observed pattern and TravelOS application |
+|---|---|
+| tiket.com | Destination shortcuts alongside product entry, filters and sorting for flights, baggage at fare detail, category labels for hotel photos, and booking references in orders. Hotel examples show breakfast and prices after tax as offer information. Its public partner guide groups inventory and price editing by room type. [Home](https://www.tiket.com/) · [Flights](https://www.tiket.com/id-id/flights) · [Hotel detail](https://www.tiket.com/id-id/hotel/indonesia/ayana-resort-bali-509001663066090596) · [Hotel rate examples](https://www.tiket.com/id-id/stories/tips/tips-trik-mendapatkan-promo-hotel-dan-tiket-murah-di-low-season) · [Extranet guide](https://tix.tiket.com/help-center/akun-extranet) |
+| Traveloka | Search, select an offer, review traveler details and payment, then retrieve the document from the booking. Hotel examples distinguish room size, beds, capacity and facilities from whether the selected rate includes breakfast. TERA documents separate booking and inventory tasks for property partners. [Flight booking guide](https://www.traveloka.com/id-id/how-to/bookflight) · [Hotel booking guide](https://www.traveloka.com/id-id/how-to/bookhotel) · [Room comparison](https://www.traveloka.com/id-id/accommodation/find/family-room-hotels-bali/2) · [Rate flexibility](https://www.traveloka.com/id-id/traveloka-accommodation-flexibility) · [TERA](https://tera.traveloka.com/partner/) |
+| Agoda | Property information separates location, facilities and guest feedback from room photos, dimensions, bedding and dated rates. Booking management groups records by trip status and explains eligible actions. The public partner guide organizes availability by room and date. [Hotel and room detail](https://www.agoda.com/id-id/pelangi-bali-hotel-spa/hotel/bali-id.html) · [Booking management](https://www.agoda.com/info/contact.html) · [Availability guide](https://agodapropertypartnerhelp.zendesk.com/hc/en-us/articles/115006485227-How-do-I-manage-my-availability) |
 
 ### Home /
-**Layout and components:** Hero with flight/hotel tabs, search form, seeded destination cards, demo notice and footer.
 
-**Buttons and actions:** Search flights or hotels → validate and navigate to results; destination card → prefill destination; Sign in → login.
+**Section order.** Header → hero → Flights and Hotels search tabs → Upcoming flights → Explore hotels → Explore destinations → footer and Photo credits. The headline “Explore Indonesia” and line “Find your next flight or place to stay” introduce the page.
 
-**Validation and states:** No promotional claims without data; destination cards hidden if no seed data.
+**Search and discovery.** Show labeled fields for the selected product and one search button. Flight tabs support one-way and round-trip, airport swap, relevant dates, adults and cabin. Hotel tabs support destination, check-in/out, guests and rooms. Show both catalog previews regardless of the active search tab. Use the earliest available preview per destination to give the flight gallery variety. Each preview opens its offer directly. “View all flights” and “View all hotels” open the browsable catalogs. Destination tiles prefill the active search and move focus or scroll back to it. Sign in remains accessible from the header or footer.
+
+**Explore hotels.** Offer destination shortcuts above the hotel cards. Selecting a destination refreshes its hotel preview, and the catalog link opens the same destination. Show an image, property name, location, rating and review count when available, selected amenities, starting nightly price and View hotel. Align the price and action blocks across cards in the same row.
+
+**Images and states.** Use Uluwatu's coastline as the current hero, with its location caption. For the destination tiles, use the licensed Jatiluwih terraces, downtown Jakarta skyline, Losari waterfront and Surabaya City Hall photos. Flight previews use an arrival airport photo when available. Hotel previews use a property exterior where available or a labeled example room photo for demo listings. Keep the mobile hero compact enough to reach search quickly. If a catalog has no entries, use “No upcoming flights are listed right now” or “No hotels are listed right now” in its section. Hide unavailable destination shortcuts.
 
 ### Flight results /flights
-**Layout and components:** Editable search bar: one-way/round-trip, origin, destination, departure/return dates, adults, cabin; filters for stops, airline, price and departure window; sort and result cards with local times, duration, fare and price basis.
 
-**Buttons and actions:** Swap airports; Search; Apply/Clear filters; Sort; View details; Select outbound then return for round-trip; Load more. Selection remains draft only.
+Flight and hotel listings display the visible range, matching total and a choice of 6, 12 or 24 results per page. Use numbered pages, Previous and Next, and indicate the current page. Dated hotel results count each property once and show its lowest matching stay total. Return-flight results count only departures compatible with the selected outbound.
 
-**Validation and states:** Origin != destination; return >= departure; past dates rejected; empty results offer date/filter edits; stale selection revalidated.
+**Section order.** Search summary and Edit search → browse or search heading → active filters and sort → departure cards → pagination. Without a route and date, show upcoming published departures, earliest first, with the lowest available fare for one adult per departure. After searching, show the searched route, travel date, travelers and cabin. For round-trip searches, keep the selected outbound visible while prompting “Choose your return flight.”
+
+**Filters and cards.** Support swapping airports, one-way/round-trip, stops, airline, price range, local departure window and sort by price, departure or duration. Show applied filter chips, Apply filters and Clear filters while retaining the route and dates. Align airport/city, local date and time, duration, stops, airline and flight number across cards. Indicate overnight arrival by local date. Show the fare and its basis, and show party total only when the server supplies the correct estimate. Keep “View flight” visible beside “Select outbound” or “Select return.” Use compact arrival-destination thumbnails with restrained crops so timing and price stay easy to scan.
+
+**States and return.** Validate distinct airports, future departures and return on or after outbound, including a valid connection to the selected arrival. Revalidate stale fares and flag changed prices before selection. Use “No flights match these filters” with Clear filters or Edit dates. Show loading in the results area and preserve a valid search through sign-in, opening details or loading another page. A selection at this stage belongs to the search or draft.
 
 ### Hotel results /hotels
-**Layout and components:** Destination, check-in/out, guests, rooms; filters for price, amenities and room type; cards with property, location, nightly and total stay price.
 
-**Buttons and actions:** Search; Apply/Clear filters; Sort; View rooms; Load more.
+**Section order.** Search summary and Edit search → browse or results heading → filters and sort → property cards → pagination. Before dates, show published properties as a catalog. With dates, show stay duration and occupancy in the summary and only matching available results.
 
-**Validation and states:** Checkout > check-in; occupancy and all-night availability validated; no invented ratings.
+**Filters and cards.** Accept destination, check-in/out, guests and rooms. Browse by destination before entering dates. Offer price, amenity and room-type filters and sort by price or property name when dates and results support them. Use a landscape card photo, property name, location and a short list of recorded property amenities. Keep “View hotel” visible. Add “View rooms” for dated offers and jump to the room list. In browse mode, show a starting per-room nightly price based on available inventory in the next 30 local nights, or prompt for dates when unavailable. On dated cards pair the lowest nightly rate per room with the full stay total for the requested room count. Show the review source and count when a rating is displayed.
+
+**States and return.** Checkout must be after check-in and availability must cover every night and the whole party. Use “No rooms match your stay” with Change dates or Clear filters. Distinguish a service error from a valid search that found no results. Restore location, dates, sort, filters, pagination and the originating property on return.
 
 ### Offer detail /offers/[id]
-**Layout and components:** Flight segment timeline or hotel gallery/room list; fare or rate conditions, cancellation policy, price breakdown and availability freshness.
 
-**Buttons and actions:** Back to results; Select fare/room; Add to trip opens existing/new draft selector; Sign in if guest.
+Show one photo and its caption at a time in the hotel and room galleries. Place a row of dot buttons underneath when several photos are available. Give each dot an accessible name and indicate the current photo. Let users choose a dot directly, swipe or drag a photo, use a horizontal trackpad gesture, or press Left and Right while focused in the gallery. Let an overflowing dot row scroll horizontally and keep the selected dot in view as the photo changes. Use a map of the destination area when the property only provides city-level location data, with a link to open the map separately.
 
-**Validation and states:** Unavailable offer disables Add; recheck on add; never imply a hold.
+**Flight sections.** Breadcrumb and route → flight number and airline → itinerary → cabin choices → fare inclusions and conditions → airport guide and photos → Reviews → FAQ. Keep the fare summary and trip action near the itinerary. Show local dates/times, duration and stops. Show actual terminals, layover details, baggage, change rules and cancellation terms when supplied. Use the airport's name and location in the guide. A terminal photo's caption identifies the photographed terminal. The itinerary's terminal assignment comes from the selected flight.
+
+Show departure and arrival as two distinct ends of one route, with the duration and stop count on the connecting line. Use the arrival airport photograph on flight cards. In the airport guide, group airport photos and named facilities by departure and arrival, and link to the operator for service details.
+
+**Hotel sections.** Breadcrumb and property identity → short property introduction → gallery → Rooms → Facilities → Location and area highlights → House rules → Reviews → FAQ. Keep the stay summary and trip action beside the main content. Lead the gallery with the exterior or lobby, then show shared spaces and a room. Use reference photography where property media is unavailable. Put an icon beside each named facility. Use destination-level landmarks when the property only has city-level location data. Specific distances and map pins require verified coordinates or sourced distances. Include check-in/out hours and recorded house rules. Show the rating, count and published reviews when available. “View rooms” reaches the room list with the current dates and party.
+
+**Actions and states.** Back to results restores the originating card. Select a cabin or room, then “Add to trip” opens the existing or new draft picker. Guests get “Sign in to save to a trip” and return to the selected offer. Recheck availability when adding. When a fare or room is no longer available, explain what changed and offer another cabin, room or date. On mobile show the summary after the offer information and keep date and selection controls reachable.
+
+### Room cards and links /offers/[id]/rooms/[roomId]
+
+Label the facilities inside each room card as **Room amenities** and group shared facilities in the **Hotel facilities** section. Show parking, pool access, dining, and hotel services when listed for the property. Keep room-level equipment and bathroom features on their room cards.
+
+**Card order.** Room photos → name and description → occupancy, bedding, area and view → icon-labeled facilities → availability, price and room selection. Open the room's photos from the card and show all supplied room facts directly. An existing room-specific URL opens the corresponding card on the hotel page with its date and party context.
+
+**Photos and facts.** Use one lead photo of the bed or room layout, followed by available views of the bathroom, seating area, balcony or accessible features. Use open-license photo references with source credits where supplier photos are unavailable. Show description, max guests per room, bed setup, area in m², view and facilities from records. Group bedroom, bathroom and accessibility facts when suppliers provide enough detail. A property pool or restaurant remains a property facility.
+
+**Availability and price.** Preserve check-in, check-out, guests and room count on entry and return. Show “Choose dates for rates” when undated. After verification, show the lowest per-room nightly rate, total for the full stay, nightly breakdown if supplied, and the selected plan's terms. Breakfast inclusion, cancellation deadline with timezone, taxes/fees and payment timing depend on structured rate or checkout data. Keep these beside the price when present. Enable “Select room” only for an available rate. If sold out or over capacity, retain photos and room facts and let travelers edit their stay dates and party.
 
 ### Authentication /login and /register
 **Layout and components:** Email/password forms, show password control, inline validation, demo-account guidance without exposing secrets.

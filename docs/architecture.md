@@ -107,7 +107,7 @@ PostgreSQL is the authoritative transactional store. Migrations implement the ba
 | catalog_offers | Tenant and partner kind FK, draft/published/archived state, optimistic version |
 | flight_instances | airline, origin, destination, departure_at, arrival_at |
 | flight_inventory | unique(flight_instance_id, fare_class); capacity, held, sold, version |
-| properties, room_types, rate_plans | partner/property FK, timezone, occupancy |
+| properties, room_types, rate_plans | partner/property FK, timezone, occupancy, optional property introduction and stay hours, room description, bed setup, area, view and room facilities |
 | room_night_inventory | unique(room_type_id, stay_date); capacity, held, sold, version |
 | catalog_rates | Flight inventory or room FK, non-overlapping local date ranges, integer IDR, optimistic version and archived flag |
 | trips, trip_items | owner FK, revision, typed offer reference |
@@ -162,7 +162,15 @@ Prefix `/api/v1`. JSON, UTC ISO-8601 timestamps, YYYY-MM-DD local stay dates, in
 
 The [marketplace API contract](../services/core/catalog/openapi.yaml) covers implemented catalog and discovery routes. Catalog writes lock and verify the session and partner membership in the same transaction. Draft writes and publish/archive use optimistic versions. Archiving hides the offer from public search while preserving its catalog and inventory rows. Search returns only published offers. Flight dates use the departure airport timezone, and hotel occupancy and availability are checked for every night of the exclusive-checkout range.
 
+The published offer overview includes property house rules and curated sample reviews. Each review sample belongs to one property or airline and has a score from 1 to 5. The demo seed is the only source of these samples. The catalog exposes no public write endpoint for reviews.
+
+Public catalog and search pages return the total count and page rows from one read-only snapshot. Hotel listings can request the cheapest eligible room per property before pagination. Return-flight search applies the selected outbound arrival as an inclusive departure cutoff before counting and paging.
+
+Hotel discovery accepts a destination and returns optional starting nightly prices from available inventory within 30 property-local nights. Use the scheduled rate when present and the base rate otherwise. Discovery and dated search aggregate property review samples for cards. Dated offer and trip pricing continue to use the requested stay.
+
 Partner inventory changes preserve held and sold quantities. PostgreSQL excludes overlapping active rate ranges for the same fare or room. Rates use local start dates and exclusive end dates. Flight search applies the departure-date rate. Hotel search sums the effective rate for each night and displays the lowest nightly rate as a starting price.
+
+Public cabin comparison applies departure-date rates, includes optional baggage allowances, and supplies an estimated party total only for an available quantity. Hotel offer detail returns its effective dated rate for each night per room. The stay total uses those same rates and the validated room count.
 
 The [trip API contract](../services/core/trips/openapi.yaml) captures owned drafts and their revisioned items. Offer selection and traveler-count changes recheck availability with the current catalog and save integer-IDR estimates from the server. Draft edits transact with the parent revision and preserve item snapshots for display. Future quotes will reprice the selected items. Drafts never create inventory holds.
 
