@@ -20,7 +20,16 @@ async function expectResponse(url, validate) {
 }
 
 await expectResponse("http://127.0.0.1:3000", async (response) => {
-  assert.match(await response.text(), /<h1 id="home-title">TravelOS<\/h1>/);
+  const html = await response.text();
+  assert.match(html, /<h1 id="home-title">Explore Indonesia<\/h1>/);
+  assert.match(html, /Rocky Uluwatu cliffs above the Indian Ocean/);
+  assert.match(html, /Photo credits/);
+  assert.doesNotMatch(html, /Demo marketplace · simulated offers|TravelOS sandbox/);
+});
+
+await expectResponse("http://127.0.0.1:3000/photos/bali-cliffs.webp", async (response) => {
+  assert.match(response.headers.get("content-type"), /^image\/webp/);
+  await response.body.cancel();
 });
 
 for (const endpoint of ["live", "ready"]) {
@@ -29,4 +38,4 @@ for (const endpoint of ["live", "ready"]) {
   });
 }
 
-console.log("Web, API liveness, and database readiness passed.");
+console.log("Web, local photography, API liveness, and database readiness passed.");

@@ -1,15 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { localDate, value, type Destination, type SearchParams } from "./marketplace";
+import { flightFilters, hotelFilters, localDate, pickParams, queryString, value, type Destination, type SearchParams } from "./marketplace";
 
 const cabinOptions = [
   ["economy","Economy"], ["premium_economy","Premium economy"], ["business","Business"], ["first","First"],
 ];
-const amenities = ["wifi", "pool", "breakfast", "parking"];
-
-export function SearchForm({ mode, destinations, params, filters = false, now }: {
-  mode: "flights" | "hotels"; destinations: Destination[]; params: SearchParams; now: string; filters?: boolean;
+export function SearchForm({ mode, destinations, params, now, preserveFilters = false }: {
+  mode: "flights" | "hotels"; destinations: Destination[]; params: SearchParams; now: string; preserveFilters?: boolean;
 }) {
   const flight = mode === "flights";
   const [roundTrip, setRoundTrip] = useState(value(params,"trip") === "round");
@@ -28,37 +26,37 @@ export function SearchForm({ mode, destinations, params, filters = false, now }:
   function validate(event: FormEvent<HTMLFormElement>) {
     const form = new FormData(event.currentTarget);
     const end = String(form.get(flight ? "return_date" : "check_out") ?? "");
-    const minPrice = Number(form.get("min_price"));
-    const maxPrice = Number(form.get("max_price"));
     let message = "";
     if (flight && origin.toUpperCase() === destination.toUpperCase()) message = "Choose different departure and arrival airports.";
     else if (start < today) message = "Choose a date from today onward.";
     else if (flight && roundTrip && end < start) message = "The return date must be on or after departure.";
     else if (!flight && end <= start) message = "Check-out must be after check-in.";
     else if (!flight && Number(form.get("rooms")) > Number(form.get("guests"))) message = "Choose at least one guest per room.";
-    else if (maxPrice > 0 && minPrice > maxPrice) message = "Maximum price must be at least the minimum.";
     if (message) event.preventDefault();
     setError(message);
   }
 
-  const chosenAmenities = Array.isArray(params.amenity) ? params.amenity : [params.amenity];
+  const passthrough = ["draft", "replace", ...(preserveFilters ? ["limit", ...(flight ? flightFilters : hotelFilters)] : [])];
   return (
     <form className="search-form" action={`/${mode}`} method="get" onSubmit={validate}>
-      {["draft","replace"].map((field)=>value(params,field)&&<input key={field} type="hidden" name={field} value={value(params,field)} />)}
-      {flight && (
-        <label className="trip-kind">Trip type
-          <select name="trip" value={roundTrip ? "round" : "oneway"} onChange={(e) => setRoundTrip(e.target.value === "round")}>
-            <option value="oneway">One way</option><option value="round">Round trip</option>
-          </select>
-        </label>
-      )}
+      {Array.from(queryString(pickParams(params, passthrough))).map(([name, entry], index) =>
+        <input key={index} type="hidden" name={name} value={entry} />)}
       <div className="search-fields">
-        {flight && <label>From <input name="origin" autoComplete="off" list="marketplace-destinations" value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="CGK" pattern="[A-Za-z]{3}" maxLength={3} required /></label>}
-        {flight && <button type="button" className="secondary-button swap" onClick={() => { setOrigin(destination); setDestination(origin); }}>Swap airports</button>}
-        <label>{flight ? "To" : "Destination"}
-          <input name="destination" autoComplete="off" list="marketplace-destinations" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="DPS" pattern="[A-Za-z]{3}" maxLength={3} required />
-        </label>
-        <datalist id="marketplace-destinations">{destinations.map((place) => <option key={place.code} value={place.code}>{place.city}</option>)}</datalist>
+        {flight && (
+          <label className="trip-kind">Trip type
+            <select name="trip" value={roundTrip ? "round" : "oneway"} onChange={(e) => setRoundTrip(e.target.value === "round")}>
+              <option value="oneway">One way</option><option value="round">Round trip</option>
+            </select>
+          </label>
+        )}
+        <div className={flight ? "route-fields" : "destination-field"}>
+          {flight && <label>From <input name="origin" autoComplete="off" list="marketplace-destinations" value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="CGK" pattern="[A-Za-z]{3}" maxLength={3} required /></label>}
+          {flight && <button type="button" className="secondary-button swap" aria-label="Swap airports" onClick={() => { setOrigin(destination); setDestination(origin); }}>Swap</button>}
+          <label>{flight ? "To" : "Destination"}
+            <input name="destination" autoComplete="off" list="marketplace-destinations" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="DPS" pattern="[A-Za-z]{3}" maxLength={3} required />
+          </label>
+          <datalist id="marketplace-destinations">{destinations.filter((place) => flight || place.hotels).map((place) => <option key={place.code} value={place.code}>{place.city}</option>)}</datalist>
+        </div>
         <label>{flight ? "Departure" : "Check-in"}
           <input name={flight ? "departure_date" : "check_in"} type="date" min={today} value={start} onChange={(e) => setStart(e.target.value)} required />
         </label>
@@ -80,33 +78,6 @@ export function SearchForm({ mode, destinations, params, filters = false, now }:
         )}
         <button type="submit">Search {mode}</button>
       </div>
-      {filters && (
-        <details className="search-filters" open={Boolean(params.min_price || params.max_price || params.stops || params.airline || params.amenity || params.room || params.depart_after || params.depart_before || params.sort)}>
-          <summary>Filters and sort</summary>
-          <div className="search-fields">
-            {flight ? (
-              <>
-                <label>Stops<select name="stops" defaultValue={value(params,"stops")}>
-                  <option value="">Any</option><option value="0">Nonstop</option><option value="1">Up to 1 stop</option><option value="2">Up to 2 stops</option>
-                </select></label>
-                <label>Airline<input name="airline" maxLength={100} defaultValue={value(params,"airline")} /></label>
-                <label>Earliest departure hour<input name="depart_after" type="number" min={0} max={23} defaultValue={value(params,"depart_after")} /></label>
-                <label>Latest departure hour<input name="depart_before" type="number" min={1} max={24} defaultValue={value(params,"depart_before")} /></label>
-              </>
-            ) : <label>Room type<input name="room" maxLength={100} defaultValue={value(params,"room")} /></label>}
-            <label>Minimum {flight ? "fare" : "nightly rate"} (IDR)<input name="min_price" type="number" min={0} max={1000000000} defaultValue={value(params,"min_price")} /></label>
-            <label>Maximum {flight ? "fare" : "nightly rate"} (IDR)<input name="max_price" type="number" min={1} max={1000000000} defaultValue={value(params,"max_price")} /></label>
-            <label>Sort by<select name="sort" defaultValue={value(params,"sort","price")}>
-              <option value="price">Lowest price</option>
-              {flight ? <><option value="departure">Departure time</option><option value="duration">Shortest duration</option></> : <option value="name">Property name</option>}
-            </select></label>
-          </div>
-          {!flight && <fieldset><legend>Amenities</legend><div className="amenity-options">{amenities.map((item) => (
-            <label key={item}><input type="checkbox" name="amenity" value={item} defaultChecked={chosenAmenities.includes(item)} />{item}</label>
-          ))}</div></fieldset>}
-          <button type="submit" className="secondary-button">Apply filters</button>
-        </details>
-      )}
       {error && <p className="form-error" role="alert">{error}</p>}
     </form>
   );

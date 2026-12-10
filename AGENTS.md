@@ -73,6 +73,7 @@ Read `README.md` and all five specification documents before the first implement
 - Preserve Burgundy & Champagne and Playfair Display + Manrope. Use shared tokens and components; do not revert to generic teal/navy or Inter themes.
 - Preserve semantic structure, keyboard access, visible focus, sufficient contrast, responsive layouts, and reduced-motion preferences.
 - Implement real actions behind visible controls and explicit loading, empty, error, disabled, success and recovery states. Do not invent operational metrics.
+- Use direct customer copy. Use “Reviews” and plain review counts in marketplace UI. Keep repeated demo, sample, sandbox, and defensive disclaimers out of browsing and detail copy. Put actionable terms, security guidance, transaction status, and required attribution at the point where customers need them. Record fixture provenance in the data and documentation.
 - Update `docs/design.md` before implementing an authorized lasting visual change. Product clarity, accessibility, and accurate transaction status take precedence over aesthetic preferences.
 
 ## Git Workflow

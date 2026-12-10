@@ -114,8 +114,8 @@ Each checkbox is an independent implementation task. Work on dependency-ready ta
   - Verified: Browser verified airport swap, progressive results, outbound and return selection, and stale fare handling. API tests verified filtering and sorting.
 - [x] **TSK-020: /hotels**
   - Depends on: TSK-018.
-  - Acceptance and verification: Search dates/guests/rooms, filters, sort, view rooms, load more; nightly/total price and empty state tested.
-  - Verified: Browser verified View rooms, Load more, filters and empty feedback. API tests verified nightly and stay totals, date validation, and all-night availability.
+  - Acceptance and verification: Search dates/guests/rooms, filters, sort, view rooms, numbered pages and page size; nightly/total price and empty state tested.
+  - Verified: Browser checks cover numbered navigation, page sizes and resetting to page one after filtering. API tests cover nightly and stay totals, date validation, all-night availability and unique property counts across pages.
 - [x] **TSK-021: /offers/[id]**
   - Depends on: TSK-019, TSK-020.
   - Acceptance and verification: Flight timeline or hotel rooms, terms, select fare/room, back, sign in; unavailable offer cannot add; draft action enabled by TSK-031.
@@ -363,6 +363,7 @@ This index is derived from design.md. Screen readiness is tracked by the owning 
 | `/flights` | TSK-019 |
 | `/hotels` | TSK-020 |
 | `/offers/[id]` | TSK-021 |
+| `/offers/[id]/rooms/[roomId]` | TSK-021 |
 | `/partner/catalog` | TSK-022 |
 | `/partner/catalog/new` | TSK-023 |
 | `/partner/catalog/[id]` | TSK-024 |

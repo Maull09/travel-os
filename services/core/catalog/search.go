@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -27,6 +26,7 @@ type filters struct {
 	minPrice                                         int
 	adults, guests, rooms, stops, start, end, offset int
 	limit                                            int
+	notBefore                                        *time.Time
 }
 
 func intParam(query url.Values, key string, fallback, min, max int) (int, bool) {
@@ -46,7 +46,7 @@ func parseFilters(query url.Values, hotel bool) (filters, bool) {
 	}
 	f.destination = strings.ToUpper(strings.TrimSpace(query.Get("destination")))
 	var valid bool
-	f.offset, valid = intParam(query, "cursor", 0, 0, 1200)
+	f.offset, valid = intParam(query, "cursor", 0, 0, maxCatalogOffset)
 	if !valid || !airportCode.MatchString(f.destination) {
 		return f, false
 	}
@@ -100,6 +100,13 @@ func parseFilters(query url.Values, hotel bool) (filters, bool) {
 		f.cabin = "economy"
 	}
 	f.airline = strings.TrimSpace(query.Get("airline"))
+	if cutoff := query.Get("depart_at_or_after"); cutoff != "" {
+		instant, err := time.Parse(time.RFC3339, cutoff)
+		if err != nil {
+			return f, false
+		}
+		f.notBefore = &instant
+	}
 	f.adults, valid = intParam(query, "adults", 1, 1, 9)
 	if !valid {
 		return f, false
@@ -133,12 +140,18 @@ type flightResult struct {
 	Available       int       `json:"available"`
 	Duration        int       `json:"durationMinutes"`
 	Terms           string    `json:"terms"`
+	OriginCity      string    `json:"originCity"`
+	DestinationCity string    `json:"destinationCity"`
+	CarryOnKG       *int      `json:"carryOnKG,omitempty"`
+	CheckedBagKG    *int      `json:"checkedBagKG,omitempty"`
+	PartyTotal      int64     `json:"partyTotalIDR,omitempty"`
 }
 
 const flightColumns = `SELECT o.id,p.name,f.flight_number,f.origin,f.destination,
-	f.departure_at,f.arrival_at,a.timezone,b.timezone,f.stops,i.cabin,COALESCE(rate.price_idr,i.price_idr),
+	f.departure_at,f.arrival_at,a.timezone,b.timezone,f.stops,i.cabin,COALESCE(rate.price_idr,i.price_idr) AS price_idr,
 	i.capacity-i.held-i.sold,(extract(epoch FROM (f.arrival_at-f.departure_at))/60)::int,
-	COALESCE(rate.terms,'Simulated fare. Cancellation eligibility depends on the checkout policy.')
+	COALESCE(rate.terms,''),
+	a.city AS origin_city,b.city AS destination_city,i.carry_on_kg,i.checked_bag_kg
 	FROM public.catalog_offers o JOIN public.partners p ON p.id=o.partner_id
 	JOIN public.flight_instances f ON f.id=o.id JOIN public.flight_inventory i ON i.flight_instance_id=o.id
 	JOIN public.airports a ON a.code=f.origin JOIN public.airports b ON b.code=f.destination
@@ -151,10 +164,21 @@ type scanner interface{ Scan(...any) error }
 func scanFlight(row scanner) (flightResult, error) {
 	var f flightResult
 	err := row.Scan(&f.ID, &f.Airline, &f.Number, &f.Origin, &f.Destination, &f.Departure, &f.Arrival, &f.OriginZone,
-		&f.DestinationZone, &f.Stops, &f.Cabin, &f.Price, &f.Available, &f.Duration, &f.Terms)
+		&f.DestinationZone, &f.Stops, &f.Cabin, &f.Price, &f.Available, &f.Duration, &f.Terms,
+		&f.OriginCity, &f.DestinationCity, &f.CarryOnKG, &f.CheckedBagKG)
 	f.Departure = f.Departure.UTC()
 	f.Arrival = f.Arrival.UTC()
 	return f, err
+}
+
+func scanFlightForAdults(adults int) func(scanner) (flightResult, error) {
+	return func(row scanner) (flightResult, error) {
+		flight, err := scanFlight(row)
+		if err == nil && flight.Available >= adults {
+			flight.PartyTotal = flight.Price * int64(adults)
+		}
+		return flight, err
+	}
 }
 
 func (s service) flights(w http.ResponseWriter, r *http.Request) {
@@ -166,55 +190,77 @@ func (s service) flights(w http.ResponseWriter, r *http.Request) {
 	if !s.locationDate(w, r, f.origin, f.date) {
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), flightColumns+`
+	order := "departure_at,id"
+	if f.sort == "price" {
+		order = "price_idr," + order
+	} else if f.sort == "duration" {
+		order = "arrival_at-departure_at," + order
+	}
+	sendPage(w, r.Context(), s.db, flightColumns+`
 		AND f.origin=$1 AND f.destination=$2 AND i.cabin=$3 AND i.capacity-i.held-i.sold >= $4
 		AND f.departure_at >= (($5::date + make_interval(hours=>$6)) AT TIME ZONE a.timezone)
 		AND f.departure_at < (($5::date + make_interval(hours=>$7)) AT TIME ZONE a.timezone)
 		AND f.stops <= $8 AND COALESCE(rate.price_idr,i.price_idr) BETWEEN $9 AND $10
 		AND ($11='' OR lower(p.name)=lower($11))
-		ORDER BY CASE WHEN $12='price' THEN COALESCE(rate.price_idr,i.price_idr) END,
-			CASE WHEN $12='duration' THEN f.arrival_at-f.departure_at END, f.departure_at,o.id
-		LIMIT $13 OFFSET $14`, f.origin, f.destination, f.cabin, f.adults, f.date, f.start, f.end, f.stops,
-		f.minPrice, f.maxPrice, f.airline, f.sort, f.limit+1, f.offset)
-	if !ok(w, err) {
-		return
-	}
-	defer rows.Close()
-	collectPage(w, rows, f.offset, f.limit, scanFlight)
+		AND ($12::timestamptz IS NULL OR f.departure_at >= $12)`, order,
+		[]any{f.origin, f.destination, f.cabin, f.adults, f.date, f.start, f.end, f.stops,
+			f.minPrice, f.maxPrice, f.airline, f.notBefore}, f.offset, f.limit, scanFlightForAdults(f.adults))
 }
 
 type hotelResult struct {
-	ID          string          `json:"id"`
-	RoomID      string          `json:"roomID"`
-	Name        string          `json:"name"`
-	Address     string          `json:"address"`
-	Destination string          `json:"destination"`
-	Timezone    string          `json:"timezone"`
-	Amenities   json.RawMessage `json:"amenities"`
-	Room        string          `json:"room"`
-	Occupancy   int             `json:"occupancy"`
-	Price       int64           `json:"nightlyIDR"`
-	Total       int64           `json:"totalIDR"`
-	Available   int             `json:"available"`
-	Terms       string          `json:"terms"`
+	ID            string          `json:"id"`
+	RoomID        string          `json:"roomID"`
+	Name          string          `json:"name"`
+	Address       string          `json:"address"`
+	Destination   string          `json:"destination"`
+	Timezone      string          `json:"timezone"`
+	Amenities     json.RawMessage `json:"amenities"`
+	Room          string          `json:"room"`
+	Occupancy     int             `json:"occupancy"`
+	Price         int64           `json:"nightlyIDR"`
+	Total         int64           `json:"totalIDR"`
+	Available     int             `json:"available"`
+	Terms         string          `json:"terms"`
+	NightlyRates  json.RawMessage `json:"nightlyRates,omitempty"`
+	SampleReviews json.RawMessage `json:"sampleReviews,omitempty"`
 }
 
-const hotelStay = `SELECT p.id,t.id,p.name,p.address,p.destination,p.timezone,to_json(p.amenities),
+const hotelStayColumns = `SELECT p.id,t.id,p.name,p.address,p.destination,p.timezone,to_json(p.amenities),
 	t.name,t.occupancy,min(COALESCE(rate.price_idr,r.price_idr)),sum(COALESCE(rate.price_idr,r.price_idr)) * $3::bigint,
-	min(n.capacity-n.held-n.sold),string_agg(DISTINCT COALESCE(rate.terms,r.terms), ' · ' ORDER BY COALESCE(rate.terms,r.terms))
+	min(n.capacity-n.held-n.sold),string_agg(DISTINCT COALESCE(rate.terms,r.terms), ' · ' ORDER BY COALESCE(rate.terms,r.terms))`
+const hotelNightRateJoin = `LEFT JOIN public.catalog_rates rate ON rate.room_type_id=t.id AND NOT rate.archived
+	AND daterange(rate.begins,rate.ends,'[)') @> n.stay_date`
+const hotelStayFrom = `
 	FROM public.catalog_offers o JOIN public.properties p ON p.id=o.id
 	JOIN public.room_types t ON t.property_id=p.id JOIN public.rate_plans r ON r.room_type_id=t.id
 	JOIN public.room_night_inventory n ON n.room_type_id=t.id AND n.stay_date >= $1::date AND n.stay_date < $2::date
-	LEFT JOIN public.catalog_rates rate ON rate.room_type_id=t.id AND NOT rate.archived
-		AND daterange(rate.begins,rate.ends,'[)') @> n.stay_date
+	` + hotelNightRateJoin + `
 	WHERE o.state='published' AND t.occupancy*$3::bigint >= $4 AND ($1::date >= (now() AT TIME ZONE p.timezone)::date)`
+const hotelStay = hotelStayColumns + hotelStayFrom
+const hotelStayWithRates = hotelStayColumns + `,
+	json_agg(json_build_object('date',n.stay_date,'nightlyIDR',COALESCE(rate.price_idr,r.price_idr)) ORDER BY n.stay_date)` + hotelStayFrom
 const hotelGroups = ` GROUP BY p.id,t.id,r.room_type_id
 	HAVING count(*) = ($2::date-$1::date) AND min(n.capacity-n.held-n.sold) >= $3::bigint`
 
 func scanHotel(row scanner) (hotelResult, error) {
+	return readHotel(row, false, false)
+}
+
+func scanHotelListing(row scanner) (hotelResult, error) {
+	return readHotel(row, false, true)
+}
+
+func readHotel(row scanner, includeNightlyRates, includeReviews bool) (hotelResult, error) {
 	var h hotelResult
-	err := row.Scan(&h.ID, &h.RoomID, &h.Name, &h.Address, &h.Destination, &h.Timezone, &h.Amenities,
-		&h.Room, &h.Occupancy, &h.Price, &h.Total, &h.Available, &h.Terms)
+	fields := []any{&h.ID, &h.RoomID, &h.Name, &h.Address, &h.Destination, &h.Timezone, &h.Amenities,
+		&h.Room, &h.Occupancy, &h.Price, &h.Total, &h.Available, &h.Terms}
+	if includeNightlyRates {
+		fields = append(fields, &h.NightlyRates)
+	}
+	if includeReviews {
+		fields = append(fields, &h.SampleReviews)
+	}
+	err := row.Scan(fields...)
 	return h, err
 }
 
@@ -230,18 +276,26 @@ func (s service) hotels(w http.ResponseWriter, r *http.Request) {
 	if f.amenities == nil {
 		f.amenities = []string{}
 	}
-	rows, err := s.db.QueryContext(r.Context(), hotelStay+`
-		AND p.destination=$5 AND p.amenities @> $8::text[]
-		AND ($9='' OR lower(t.name)=lower($9))`+hotelGroups+`
-		AND min(COALESCE(rate.price_idr,r.price_idr)) BETWEEN $6 AND $7
-		ORDER BY CASE WHEN $10='price' THEN sum(COALESCE(rate.price_idr,r.price_idr)) END,p.name,p.id,t.id
-		LIMIT $11 OFFSET $12`, f.checkIn, f.checkOut, f.rooms, f.guests, f.destination, f.minPrice, f.maxPrice,
-		f.amenities, f.room, f.sort, f.limit+1, f.offset)
-	if !ok(w, err) {
+	group := r.URL.Query().Get("group")
+	if group != "" && group != "property" {
+		fail(w, 422, "invalid_search")
 		return
 	}
-	defer rows.Close()
-	collectPage(w, rows, f.offset, f.limit, scanHotel)
+	matches := `WITH stays (id,room_id,name,address,destination,timezone,amenities,room,occupancy,nightly,total,available,terms) AS (` + hotelStay + `
+		AND p.destination=$5 AND p.amenities @> $8::text[]
+		AND ($9='' OR lower(t.name)=lower($9))` + hotelGroups + `
+		AND min(COALESCE(rate.price_idr,r.price_idr)) BETWEEN $6 AND $7) `
+	if group == "property" {
+		matches += "SELECT p.*," + hotelSampleReviews + " FROM (SELECT DISTINCT ON (id) * FROM stays ORDER BY id,total,room_id) p"
+	} else {
+		matches += "SELECT p.*," + hotelSampleReviews + " FROM stays p"
+	}
+	order := "name,id,room_id"
+	if f.sort == "price" {
+		order = "total," + order
+	}
+	sendPage(w, r.Context(), s.db, matches, order, []any{f.checkIn, f.checkOut, f.rooms, f.guests,
+		f.destination, f.minPrice, f.maxPrice, f.amenities, f.room}, f.offset, f.limit, scanHotelListing)
 }
 
 func (s service) locationDate(w http.ResponseWriter, r *http.Request, code, day string) bool {
@@ -255,30 +309,6 @@ func (s service) locationDate(w http.ResponseWriter, r *http.Request, code, day 
 		fail(w, 422, "invalid_search")
 	}
 	return valid
-}
-
-func collectPage[T any](w http.ResponseWriter, rows *sql.Rows, offset, limit int, scan func(scanner) (T, error)) {
-	page := struct {
-		Items []T  `json:"items"`
-		Next  *int `json:"nextCursor"`
-	}{Items: []T{}}
-	for rows.Next() {
-		value, err := scan(rows)
-		if !ok(w, err) {
-			return
-		}
-		page.Items = append(page.Items, value)
-	}
-	if !ok(w, rows.Err()) {
-		return
-	}
-	if len(page.Items) > limit {
-		page.Items = page.Items[:limit]
-		if next := offset + limit; next <= 1200 {
-			page.Next = &next
-		}
-	}
-	send(w, 200, page)
 }
 
 type destinationResult struct {
@@ -335,7 +365,7 @@ func (s service) offer(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "invalid_search")
 			return
 		}
-		f, err := scanFlight(s.db.QueryRowContext(r.Context(), flightColumns+`
+		f, err := scanFlightForAdults(adults)(s.db.QueryRowContext(r.Context(), flightColumns+`
 			AND o.id=$1 AND i.cabin=$2 AND i.capacity-i.held-i.sold >= $3`, id, cabin, adults))
 		if ok(w, err) {
 			send(w, 200, f)
@@ -353,14 +383,14 @@ func (s service) offer(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "invalid_search")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), hotelStay+` AND p.id=$5`+hotelGroups+` ORDER BY sum(COALESCE(rate.price_idr,r.price_idr)),t.id`, f.checkIn, f.checkOut, f.rooms, f.guests, id)
+	rows, err := s.db.QueryContext(r.Context(), hotelStayWithRates+` AND p.id=$5`+hotelGroups+` ORDER BY sum(COALESCE(rate.price_idr,r.price_idr)),t.id`, f.checkIn, f.checkOut, f.rooms, f.guests, id)
 	if !ok(w, err) {
 		return
 	}
 	defer rows.Close()
 	result := []hotelResult{}
 	for rows.Next() {
-		h, err := scanHotel(rows)
+		h, err := readHotel(rows, true, false)
 		if !ok(w, err) {
 			return
 		}
@@ -374,4 +404,35 @@ func (s service) offer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, result)
+}
+
+func (s service) flightFares(w http.ResponseWriter, r *http.Request) {
+	var id pgtype.UUID
+	if id.Scan(r.PathValue("id")) != nil || !id.Valid {
+		fail(w, 404, "not_found")
+		return
+	}
+	adults, valid := intParam(r.URL.Query(), "adults", 1, 1, 9)
+	if !valid {
+		fail(w, 422, "invalid_search")
+		return
+	}
+	rows, err := s.db.QueryContext(r.Context(), flightColumns+`
+		AND o.id=$1 ORDER BY price_idr,i.cabin`, id)
+	if !ok(w, err) {
+		return
+	}
+	defer rows.Close()
+	fares := []flightResult{}
+	scan := scanFlightForAdults(adults)
+	for rows.Next() {
+		fare, err := scan(rows)
+		if !ok(w, err) {
+			return
+		}
+		fares = append(fares, fare)
+	}
+	if ok(w, rows.Err()) {
+		send(w, 200, fares)
+	}
 }
