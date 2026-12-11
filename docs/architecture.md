@@ -172,6 +172,10 @@ Partner inventory changes preserve held and sold quantities. PostgreSQL excludes
 
 Public cabin comparison applies departure-date rates, includes optional baggage allowances, and supplies an estimated party total only for an available quantity. Hotel offer detail returns its effective dated rate for each night per room. The stay total uses those same rates and the validated room count.
 
+Base room rates and cabin inventory can record refund and reschedule eligibility, breakfast or meal inclusion, and included services. The public overview exposes standard room rate details before dates. A dated cabin or room night uses the active scheduled rate terms when present, with base inclusions omitted for that override. Group dated nights by their effective terms and inclusions in the offer UI. Quote, refund and reschedule execution remain governed by their own booking workflows.
+
+Alternative rates in `rate_options` belong to one room type or to one flight and cabin. Each has its own terms and integer IDR adjustment per room-night or seat. The catalog applies that adjustment to each effective dated unit and excludes options outside the supported price range. Packages share the existing room-night or cabin inventory. The trip selection stores the optional `rateOption` ID and the server snapshots the revalidated package and amount using the current stay, cabin and party. Selections with no option ID use the base rate.
+
 The [trip API contract](../services/core/trips/openapi.yaml) captures owned drafts and their revisioned items. Offer selection and traveler-count changes recheck availability with the current catalog and save integer-IDR estimates from the server. Draft edits transact with the parent revision and preserve item snapshots for display. Future quotes will reprice the selected items. Drafts never create inventory holds.
 
 ### Example checkout

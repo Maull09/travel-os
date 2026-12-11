@@ -14,7 +14,7 @@ export function HotelGuide({ offer, location }: { offer: OfferOverview; location
   const faq = [
     { question: "How do I check room prices?", answer: "Enter your check-in, check-out, guests and rooms. Each available room shows its nightly rate and full stay total." },
     { question: "How many guests can stay in a room?", answer: "Each room card lists the maximum guests per room. Use your full party size when checking availability." },
-    { question: "Is breakfast included?", answer: "Check the rate conditions for the room and dates you select. Property facilities describe what's available at the hotel." },
+    { question: "Is breakfast included?", answer: "Check the rate details inside each room card for breakfast inclusion on your dates." },
   ];
   if (offer.checkInTime && offer.checkOutTime) faq.unshift({
     question: "What time is check-in and check-out?",

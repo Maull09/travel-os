@@ -84,7 +84,12 @@ paths:
       summary: Revalidate a published offer
       description: Flights accept cabin and adults. Hotels require check_in and check_out and accept guests and rooms.
       responses:
-        '200': {description: Available flight fare with party total or available hotel room types with dated per-room rate breakdown}
+        '200':
+          description: >
+            Available flight fare with party total or available hotel room types with a per-room nightly
+            breakdown. Each night includes date, nightlyIDR, terms and optional inclusions for the effective rate.
+            Dated rooms can include rateOptions with id, name, terms, inclusions, unitIDR (lowest nightly rate),
+            totalIDR for the requested stay and rooms, and nightlyRates for the option.
         '404': {description: Unavailable or unpublished offer}
         '422': {$ref: '#/components/responses/Invalid'}
   /offers/{id}/overview:
@@ -96,7 +101,9 @@ paths:
         '200':
           description: >
             Offer identity and fare classes or property metadata and its room types. Property description and local check-in/out
-            times are optional. The houseRules and reviewSamples arrays can be empty. Review samples contain id, score (1–5),
+            times are optional. Each room can specify standardRate with terms and inclusions before dates are picked.
+            Its rateOptions list shows id, name, terms and inclusions before dates are picked.
+            The houseRules and reviewSamples arrays can be empty. Review samples contain id, score (1–5),
             title, body and travelerType, scoped to the published property's ID or the published departure's airline.
         '404': {description: Missing or unpublished offer}
   /offers/{id}/fares:
@@ -104,10 +111,16 @@ paths:
       - {$ref: '#/components/parameters/Offer'}
       - {in: query, name: adults, schema: {type: integer, minimum: 1, maximum: 9, default: 1}}
     get:
-      summary: Compare cabins of an upcoming published departure
+      summary: Compare cabins and their fare options for an upcoming published departure
       responses:
         '200':
-          description: Fare array with local schedule, optional baggage allowances and a party total when capacity permits. Empty when there is no matching published departure.
+          description: >
+            Fare array with local schedule, terms, optional baggage allowances, optional inclusions and a party total
+            when capacity permits. The inclusions object may contain refundable, reschedulable, mealIncluded (breakfast
+            for a room or onboard meal for a flight), and services. A scheduled rate returns its own terms without
+            inheriting base inclusions. Empty when there is no matching published departure.
+            Each cabin can include rateOptions with id, name, terms, inclusions, checkedBagKG, unitIDR per adult
+            and totalIDR for the party when cabin capacity permits.
         '404': {description: Invalid offer identifier}
         '422': {$ref: '#/components/responses/Invalid'}
   /partners/{partner}/catalog:

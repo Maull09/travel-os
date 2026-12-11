@@ -82,7 +82,11 @@ if(process.argv[2]==="prepare"){
   assert.equal(seasonalRoom.nightlyIDR,160000);
   assert.equal(seasonalRoom.totalIDR,380000);
   assert.deepEqual(seasonalRoom.nightlyRates.map(({ nightlyIDR }) => nightlyIDR), [220000, 160000]);
+  assert.deepEqual(seasonalRoom.nightlyRates.map(({ terms }) => terms), ["Seasonal rate", "Base rate"]);
+  assert.equal(seasonalRoom.nightlyRates[0].inclusions, null);
   assert.match(seasonalRoom.terms,/Seasonal rate/);
+  const stayDetail=await request(`/offers/${stayDraft.id}?check_in=${day}&check_out=${date(7)}&guests=2`,200);
+  assert.match(await stayDetail.text(),/Rate conditions by night/);
   await request(hotel+`/rates/${seasonal.id}/archive`,200,{method:"POST",cookie:foreign,body:{version:seasonal.version}});
   assert.equal((await json(stayPath,200))[0].totalIDR,320000);
   await request(hotel+`/catalog/${stayDraft.id}/archive`,200,{method:"POST",cookie:foreign,body:{version:stayPublished.version}});

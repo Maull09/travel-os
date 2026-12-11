@@ -1,5 +1,5 @@
 import Link from "next/link";
-import {localTime,money,searchHref} from "../../marketplace";
+import {cabinLabel,hotelRateName,localTime,money,searchHref} from "../../marketplace";
 import {tripData,type Trip} from "../data";
 import {TripEditor,RemoveItem} from "./trip-editor";
 
@@ -38,6 +38,8 @@ export default async function TripPage({params}:PageProps<"/trips/[id]">){
                 <h3>{flight?`${flight.airline} ${flight.number}`:`${hotel?.name} · ${hotel?.room}`}</h3>
                 {flight?<p>{localTime(flight.departure,flight.originZone)} {flight.origin} → {localTime(flight.arrival,flight.destinationZone)} {flight.destination}</p>:
                 <p>{item.starts} to {item.ends} · {item.selection.rooms} {item.selection.rooms===1?"room":"rooms"}</p>}
+                {flight && <p>{cabinLabel(flight.cabin)} · {flight.rateOptionName ?? "Standard"}</p>}
+                {hotel && <p>{hotel.rateOptionName ?? hotelRateName(hotel.nightlyRates)}</p>}
                 <Link href={replace}>Replace</Link>
               </div>
               <div className="offer-price"><strong>{money.format(item.amountIDR)}</strong><RemoveItem trip={trip.id} item={item.id} revision={trip.revision} /></div>

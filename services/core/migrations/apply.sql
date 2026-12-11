@@ -8,3 +8,5 @@
 \ir 000008_offer_presentation.sql
 \ir 000009_offer_guides.sql
 \ir 000010_property_facilities.sql
+\ir 000011_rate_inclusions.sql
+\ir 000012_rate_options.sql

@@ -56,6 +56,36 @@ SET carry_on_kg=COALESCE(inventory.carry_on_kg,7),
 FROM seed_flights
 WHERE inventory.flight_instance_id=seed_flights.id AND inventory.cabin IN ('economy','business')
   AND (inventory.carry_on_kg IS NULL OR inventory.checked_bag_kg IS NULL);
+UPDATE public.flight_inventory AS inventory
+SET refundable=inventory.cabin='business',
+    reschedulable=true,
+    meal_included=inventory.cabin='business',
+    services=CASE WHEN inventory.cabin='business' THEN ARRAY['Priority check-in','Priority boarding','Seat selection']
+        ELSE ARRAY['Standard seat assignment'] END,
+    fare_conditions=CASE WHEN inventory.cabin='business'
+        THEN 'Cancel for a full refund up to 24 hours before departure. Changes are permitted up to that cutoff, subject to availability and any fare difference.'
+        ELSE 'This fare is non-refundable. Changes are permitted up to 24 hours before departure. A change fee and any fare difference apply.' END
+FROM seed_flights
+WHERE inventory.flight_instance_id=seed_flights.id AND inventory.cabin IN ('economy','business')
+  AND inventory.fare_conditions IS NULL;
+
+INSERT INTO public.rate_options (id,flight_instance_id,cabin,name,price_delta_idr,terms,
+    meal_included,refundable,reschedulable,services,checked_bag_kg)
+SELECT md5(seed.id::text || offer.cabin || offer.name)::uuid,seed.id,offer.cabin,offer.name,offer.delta,offer.terms,
+       true,offer.refundable,true,offer.services,offer.baggage
+FROM seed_flights AS seed
+CROSS JOIN (VALUES
+    ('economy','With meal',80000,
+        'A meal is included. Changes are permitted up to 24 hours before departure. A change fee and any fare difference apply.',
+        false,ARRAY['Seat selection'],25),
+    ('economy','Flexible',210000,
+        'Cancel for a full refund or change flights up to 24 hours before departure. Changes depend on availability and any fare difference.',
+        true,ARRAY['Seat selection'],30),
+    ('business','Flexible',210000,
+        'Cancel for a full refund or change flights up to 6 hours before departure. Changes depend on availability and any fare difference.',
+        true,ARRAY['Priority check-in','Priority boarding','Seat selection','Lounge access'],35)
+) AS offer(cabin,name,delta,terms,refundable,services,baggage)
+ON CONFLICT DO NOTHING;
 
 CREATE TEMP TABLE seed_hotels ON COMMIT DROP AS
 SELECT md5(concat_ws('/', 'travelos-v1-property', cities.city, item))::uuid AS id,
@@ -138,9 +168,34 @@ FROM seed_hotels CROSS JOIN (VALUES ('Double',0),('Family',240000)) AS rooms(roo
 ON CONFLICT DO NOTHING;
 
 UPDATE public.rate_plans AS rate
-SET terms='Room only'
+SET refundable=room.demo_gallery='family',
+    reschedulable=room.demo_gallery='family',
+    breakfast_included=room.demo_gallery='family',
+    services=CASE WHEN room.demo_gallery='family' THEN ARRAY['Luggage storage','Welcome drinks'] ELSE ARRAY['Luggage storage'] END,
+    terms=CASE WHEN room.demo_gallery='family'
+        THEN 'Daily breakfast is included for registered guests. Cancel for a full refund or change dates up to 48 hours before local check-in. Changes depend on availability and any rate difference.'
+        ELSE 'Room only. This rate is non-refundable and dates cannot be changed.' END
 FROM public.room_types AS room JOIN seed_hotels ON seed_hotels.id=room.property_id
-WHERE rate.room_type_id=room.id AND room.demo_gallery IS NOT NULL AND rate.terms='Simulated nightly rate';
+WHERE rate.room_type_id=room.id AND room.demo_gallery IN ('double','family')
+  AND rate.refundable IS NULL AND rate.terms IN ('Room only','Simulated nightly rate');
+
+INSERT INTO public.rate_options (id,room_type_id,name,price_delta_idr,terms,meal_included,refundable,reschedulable,services)
+SELECT md5(room.id::text || offer.name)::uuid,room.id,offer.name,offer.delta,
+       CASE WHEN offer.flexible THEN
+           'Daily breakfast is included for registered guests. Cancel for a full refund or change dates up to 48 hours before local check-in. Changes depend on availability and any rate difference.'
+       WHEN offer.breakfast THEN
+           'Daily breakfast is included for registered guests. This rate is non-refundable and dates cannot be changed.'
+       ELSE 'This rate is non-refundable and dates cannot be changed.' END,
+       offer.breakfast,offer.flexible,offer.flexible,offer.services
+FROM seed_hotels AS seed
+CROSS JOIN (VALUES
+    ('Double','With breakfast',90000,true,false,ARRAY['Luggage storage']),
+    ('Double','Flexible',150000,true,true,ARRAY['Luggage storage','Welcome drinks']),
+    ('Family','Room only',-80000,false,false,ARRAY['Luggage storage']),
+    ('Family','With breakfast',-40000,true,false,ARRAY['Luggage storage'])
+) AS offer(room_name,name,delta,breakfast,flexible,services)
+JOIN public.room_types AS room ON room.id=md5(seed.id::text || offer.room_name)::uuid
+ON CONFLICT DO NOTHING;
 INSERT INTO public.room_night_inventory (room_type_id,stay_date,capacity)
 SELECT md5(id::text || room)::uuid,:'seed_date'::date + day,8
 FROM seed_hotels CROSS JOIN (VALUES ('Double'),('Family')) AS rooms(room)

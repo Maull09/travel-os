@@ -6,7 +6,7 @@ export type TripSummary = {
   id:string;title:string;travelers:number;revision:number;updated:string;
   itemCount:number;totalIDR:number;starts:string;ends:string;route:string;
 };
-export type Selection = {offer:string;cabin?:string;room?:string;checkIn?:string;checkOut?:string;rooms?:number};
+export type Selection = {offer:string;cabin?:string;room?:string;checkIn?:string;checkOut?:string;rooms?:number;rateOption?:string};
 type TripItem = {id:string;starts:string;ends:string;amountIDR:number;selection:Selection}&(
   {kind:"airline";details:Flight}|{kind:"hotel";details:Hotel}
 );

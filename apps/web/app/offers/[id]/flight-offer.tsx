@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { cabinLabel, flightDuration, money, searchHref, value, type Flight, type ReviewSample, type SearchParams } from "../../marketplace";
 import { TravelIcon } from "../../travel-icons";
 import { AirportGuide } from "./airport-guide";
 import { OfferFAQ, ReviewSection } from "./offer-guide";
+import { RateChoiceCard, RateConditions, RateHighlights } from "./rate-details";
 
 function RouteEnd({ kind, city, code, instant, zone }: {
   kind: "Departure" | "Arrival"; city: string; code: string; instant: string; zone: string;
@@ -19,11 +19,10 @@ function RouteEnd({ kind, city, code, instant, zone }: {
   </div>;
 }
 
-export function FlightOffer({ fares, cabin, path, query, reviews }: {
-  fares: Flight[]; cabin: string; path: string; query: SearchParams; reviews: ReviewSample[];
+export function FlightOffer({ fares, selectedCabin, rateOption, path, query }: {
+  fares: Flight[]; selectedCabin?: string; rateOption: string; path: string; query: SearchParams;
 }) {
   const schedule = fares[0];
-  const chosen = fares.find((fare) => fare.cabin === cabin && fare.partyTotalIDR);
   const adults = Number(value(query, "adults", "1"));
   if (!schedule) return <p className="catalog-empty" role="status">This departure is no longer available. Return to flights to choose another date.</p>;
   const stops = schedule.stops ? `${schedule.stops} ${schedule.stops === 1 ? "stop" : "stops"}` : "Nonstop";
@@ -40,38 +39,48 @@ export function FlightOffer({ fares, cabin, path, query, reviews }: {
       <p className="detail-note">Times are local to each airport.</p>
     </section>
     <section className="detail-panel fare-panel" aria-labelledby="fare-options">
-      <h2 id="fare-options">Choose your cabin</h2>
+      <h2 id="fare-options">Cabins and fares</h2>
       <ul className="fare-list">
         {fares.map((fare) => {
-          const active = fare.cabin === cabin && Boolean(fare.partyTotalIDR);
-          return <li key={fare.cabin} className={active ? "selected-fare" : undefined}>
-            <div><h3>{cabinLabel(fare.cabin)}</h3>
-              {fare.partyTotalIDR ? <p>{money.format(fare.priceIDR)} per adult</p> : <p>Unavailable for this party</p>}
-              {fare.partyTotalIDR && adults > 1 ? <p>{money.format(fare.partyTotalIDR)} for {adults} adults</p> : null}
-            </div>
-            {active ? <strong className="selected-room">Selected cabin</strong> : fare.partyTotalIDR &&
-              <Link className="market-button secondary-button" scroll={false}
-                href={searchHref(path, { ...query, cabin: fare.cabin })}>Select {cabinLabel(fare.cabin)}</Link>}
+          const label = cabinLabel(fare.cabin);
+          const choices = [{
+            id: "", name: "Standard", unitIDR: fare.priceIDR, totalIDR: fare.partyTotalIDR,
+            checkedBagKG: fare.checkedBagKG, terms: fare.terms, inclusions: fare.inclusions,
+          }, ...(fare.rateOptions ?? [])];
+          return <li key={fare.cabin} className="cabin-group">
+            <h3>{label}</h3>
+            <ul className="rate-choice-grid" aria-label={`${label} fares`}>
+              {choices.map((choice) => <RateChoiceCard key={choice.id} name={choice.name} context={label}
+                selected={fare.cabin === selectedCabin && choice.id === rateOption}
+                href={choice.totalIDR ? searchHref(path, { ...query, cabin: fare.cabin, rate_option: choice.id }) : undefined}
+                conditions={choice.terms && <RateConditions label="Fare conditions"><p>{choice.terms}</p></RateConditions>}
+                price={choice.totalIDR ? <>
+                  <strong>{money.format(choice.unitIDR)}</strong><span>per adult</span>
+                  {adults > 1 && <span>{money.format(choice.totalIDR)} for {adults} adults</span>}
+                </> : <span>Unavailable for this party</span>}>
+                {(fare.carryOnKG !== undefined || choice.checkedBagKG !== undefined) && <ul className="rate-highlights" aria-label="Baggage allowance per adult">
+                  {fare.carryOnKG !== undefined && <li className="fact-line"><TravelIcon name="luggage" />{fare.carryOnKG} kg cabin baggage</li>}
+                  {choice.checkedBagKG !== undefined && <li className="fact-line"><TravelIcon name="luggage" />{choice.checkedBagKG} kg checked baggage</li>}
+                </ul>}
+                <RateHighlights product="flight" inclusions={choice.inclusions} />
+              </RateChoiceCard>)}
+            </ul>
           </li>;
         })}
       </ul>
-      {chosen ? <>
-        {(chosen.carryOnKG !== undefined || chosen.checkedBagKG !== undefined) && <>
-          <h3>Baggage allowance</h3>
-          <dl className="room-facts">
-            {chosen.carryOnKG !== undefined && <div><dt className="fact-line"><TravelIcon name="luggage" />Cabin baggage</dt><dd>{chosen.carryOnKG} kg per adult</dd></div>}
-            {chosen.checkedBagKG !== undefined && <div><dt className="fact-line"><TravelIcon name="luggage" />Checked baggage</dt><dd>{chosen.checkedBagKG} kg per adult</dd></div>}
-          </dl>
-        </>}
-        {chosen.terms && <><h3>Fare conditions</h3><p>{chosen.terms}</p></>}
-      </> : <p role="status">Choose an available cabin or return to flights and edit your search.</p>}
+      {!selectedCabin && <p role="status">Choose an available fare or return to flights and edit your search.</p>}
     </section>
+  </>;
+}
+
+export function FlightGuide({ schedule, reviews }: { schedule: Flight; reviews: ReviewSample[] }) {
+  return <>
     <AirportGuide flight={schedule} />
     <ReviewSection reviews={reviews} />
     <OfferFAQ items={[
       { question: "Which time zone is shown?", answer: "The itinerary shows departure and arrival times in each airport's local time." },
-      { question: "Where can I see my baggage allowance?", answer: "Choose a cabin to see the published carry-on and checked baggage allowance per adult." },
-      { question: "Where can I find change or cancellation rules?", answer: "Check the fare conditions for your selected cabin. When conditions are available, they appear below the cabin options." },
+      { question: "Where can I see my baggage allowance?", answer: "Each fare lists the cabin and checked baggage allowances per adult." },
+      { question: "Where can I find change or cancellation rules?", answer: "Open Fare conditions on your fare to review deadlines and fees." },
     ]} />
   </>;
 }

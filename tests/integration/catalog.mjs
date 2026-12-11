@@ -82,6 +82,15 @@ assert.deepEqual(overview.reviewSamples.map(({ score }) => score).sort(), [4, 5]
 assert.deepEqual(firstProperty.sampleReviews, { average: 4.5, count: overview.reviewSamples.length });
 assert.deepEqual(overview.rooms.map(({ name, occupancy }) => [name, occupancy]), [["Double", 2], ["Family", 4]]);
 const familyRoom = overview.rooms.find(({ name }) => name === "Family");
+const doubleRoom = overview.rooms.find(({ name }) => name === "Double");
+assert.deepEqual(doubleRoom.standardRate.inclusions, {
+  refundable: false, reschedulable: false, mealIncluded: false, services: ["Luggage storage"],
+});
+assert.deepEqual(familyRoom.standardRate.inclusions, {
+  refundable: true, reschedulable: true, mealIncluded: true, services: ["Luggage storage", "Welcome drinks"],
+});
+assert.deepEqual(doubleRoom.rateOptions.map(({ name }) => name), ["With breakfast", "Flexible"]);
+assert.ok(doubleRoom.rateOptions.every((option) => !("unitIDR" in option) && !("priceDeltaIDR" in option)));
 assert.equal(familyRoom.sizeM2, 40);
 assert.equal(familyRoom.bedSetup, "2 double beds");
 assert.ok(familyRoom.features.includes("Bathtub") && !("totalIDR" in familyRoom));
@@ -99,6 +108,9 @@ assert.match(propertyHTML, /aria-label="Choose a photo"/);
 assert.match(propertyHTML, /data-swipeable="true"/);
 assert.match(propertyHTML, /aria-keyshortcuts="ArrowLeft ArrowRight"/);
 assert.match(propertyHTML, /<h2 id="reviews">Reviews<\/h2>/);
+assert.match(propertyHTML, /<h3>Parking and transport<\/h3>[\s\S]*?<h3>Pool and recreation<\/h3>[\s\S]*?<h3>Food and drink<\/h3>[\s\S]*?<h3>Guest services<\/h3>/);
+assert.match(propertyHTML, /Breakfast(?:<!-- -->)? (?:<!-- -->)?included/);
+assert.match(propertyHTML, /Non-refundable/);
 assert.doesNotMatch(propertyHTML, /Sample guest reviews/);
 assert.match(propertyHTML, /aria-label="Photo 1 of \d+: [^"]+"[^>]*aria-current="true"/);
 assert.doesNotMatch(propertyHTML, /gallery-strip|gallery-arrows/);
@@ -109,7 +121,38 @@ assert.equal(roomCard.hash, `#room-${familyRoom.id}`);
 assert.equal(roomCard.searchParams.get("check_in"), hotels.check_in);
 assert.equal(roomCard.searchParams.get("back"), "/");
 const datedRoom = await (await response(roomCard.pathname + roomCard.search, 200)).text();
-assert.ok(datedRoom.includes("Room only") && datedRoom.includes("Select room") && datedRoom.includes("See rates by night"));
+assert.match(datedRoom, /aria-label="Select Double, With breakfast"/);
+assert.match(datedRoom, /aria-label="Select Double, Flexible"/);
+assert.match(datedRoom, /<details class="rate-conditions"><summary>Rate conditions<\/summary><p>[^<]+<\/p><\/details><div class="rate-choice-pricing">/);
+assert.doesNotMatch(datedRoom, /See rates by night/);
+const datedChoices = await (await response(search(`/api/v1/offers/${firstProperty.id}`, hotels), 200)).json();
+const doubleRate = datedChoices.find(({ roomID }) => roomID === doubleRoom.id);
+const [breakfast, flexibleStay] = doubleRate.rateOptions;
+assert.deepEqual(doubleRate.rateOptions.map(({ id }) => id), doubleRoom.rateOptions.map(({ id }) => id));
+assert.equal(breakfast.unitIDR, doubleRate.nightlyIDR + 90_000);
+assert.equal(breakfast.totalIDR, doubleRate.totalIDR + 180_000);
+assert.deepEqual(breakfast.nightlyRates.map(({ nightlyIDR }) => nightlyIDR),
+  doubleRate.nightlyRates.map(({ nightlyIDR }) => nightlyIDR + 90_000));
+assert.equal(breakfast.inclusions.mealIncluded, true);
+assert.equal(breakfast.inclusions.refundable, false);
+assert.equal(flexibleStay.inclusions.refundable, true);
+assert.ok(flexibleStay.totalIDR > breakfast.totalIDR);
+const multiRoom = await (await response(search(`/api/v1/offers/${firstProperty.id}`, { ...hotels, rooms: 2 }), 200)).json();
+assert.equal(multiRoom.find(({ roomID }) => roomID === doubleRoom.id).rateOptions[0].totalIDR, breakfast.totalIDR * 2);
+const selectedStayHTML = await (await response(search(propertyURL, { ...hotels, roomID: doubleRoom.id, rate_option: breakfast.id }), 200)).text();
+assert.match(selectedStayHTML, /Selected Double, With breakfast\. View summary/);
+assert.match(selectedStayHTML, /Double(?:<!-- -->)? · (?:<!-- -->)?With breakfast/);
+assert.match(selectedStayHTML, /<dt>Check-in<\/dt><dd><time/);
+assert.match(selectedStayHTML, /<dt>Check-out<\/dt><dd><time/);
+assert.match(selectedStayHTML, /<span>Stay total<\/span><strong>/);
+const mismatchHTML = await (await response(search(propertyURL, { ...hotels, roomID: familyRoom.id, rate_option: breakfast.id }), 200)).text();
+assert.doesNotMatch(mismatchHTML, /Sign in to save to a trip/);
+const familyRates = datedChoices.find(({ roomID }) => roomID === familyRoom.id).nightlyRates;
+assert.equal(familyRates.length, 2);
+for (const night of familyRates) {
+  assert.deepEqual(night.inclusions, familyRoom.standardRate.inclusions);
+  assert.equal(night.terms, familyRoom.standardRate.terms);
+}
 await response(`/offers/${hotelCatalogPage.items[1].id}/rooms/${familyRoom.id}`, 404);
 await response("/api/v1/catalog/hotels?cursor=invalid", 422);
 
@@ -143,8 +186,17 @@ await response(search("/api/v1/flights", { ...flights, depart_at_or_after: "inva
 const farePath = `/api/v1/offers/${firstFlight.id}/fares`;
 const fares = await (await response(`${farePath}?adults=3`, 200)).json();
 assert.deepEqual(fares.map(({ cabin, checkedBagKG }) => [cabin, checkedBagKG]), [["economy", 20], ["business", 30]]);
+assert.deepEqual(fares.map(({ inclusions }) => [inclusions.refundable, inclusions.reschedulable, inclusions.mealIncluded]),
+  [[false, true, false], [true, true, true]]);
+assert.ok(fares[1].inclusions.services.includes("Priority boarding"));
+assert.ok(fares.every(({ terms }) => terms.includes("24 hours before departure")));
 assert.ok(fares.every((fare) => fare.originCity === "Jakarta" && fare.destinationCity === "Bali" &&
   fare.partyTotalIDR === fare.priceIDR * 3 && fare.carryOnKG === 7));
+const flexibleFare = fares[0].rateOptions.find(({ name }) => name === "Flexible");
+assert.equal(flexibleFare.unitIDR, fares[0].priceIDR + 210_000);
+assert.equal(flexibleFare.totalIDR, flexibleFare.unitIDR * 3);
+assert.equal(flexibleFare.checkedBagKG, 30);
+assert.equal(flexibleFare.inclusions.refundable, true);
 await response(`${farePath}?adults=10`, 422);
 const flightHTML = await (await response(`/offers/${firstFlight.id}?adults=3`, 200)).text();
 assert.ok(flightHTML.includes("Flight itinerary") && flightHTML.includes("Baggage allowance"));
@@ -152,10 +204,64 @@ for (const content of ["Airport guide", "jakarta-airport.webp", "bali-airport.we
   "Airport facilities", "Skytrain", "Nursing rooms", "itinerary-line"]) {
   assert.ok(flightHTML.includes(content), content);
 }
+assert.match(flightHTML, /id="airport-departure" aria-labelledby="airport-departure-name"/);
+assert.match(flightHTML, /<span>Departure(?:<!-- -->)? airport<\/span><strong>CGK<\/strong>/);
+assert.match(flightHTML, /id="airport-arrival" aria-labelledby="airport-arrival-name"/);
+assert.match(flightHTML, /<span>Arrival(?:<!-- -->)? airport<\/span><strong>DPS<\/strong>/);
+assert.match(flightHTML, /href="https:\/\/ngurahrai\.injourneyairports\.id\/" aria-label="Airport information for DPS"/);
+assert.match(flightHTML, /<figcaption>Ngurah Rai Airport · International terminal<\/figcaption>/);
 assert.match(flightHTML, /<h2 id="reviews">Reviews<\/h2>/);
+assert.match(flightHTML, /Priority boarding/);
+assert.match(flightHTML, /<summary>Fare conditions<\/summary>/);
 assert.doesNotMatch(flightHTML, /Sample airline reviews/);
 assert.ok(!flightHTML.includes("Simulated fare"));
-assert.match(flightHTML, /Select (?:<!-- -->)?Business/);
+assert.match(flightHTML, /aria-label="Select Business, Standard"/);
+assert.match(flightHTML, /aria-label="Select Economy, Flexible"/);
+const selectedFlightHTML = await (await response(`/offers/${firstFlight.id}?adults=3&cabin=economy&rate_option=${flexibleFare.id}`, 200)).text();
+assert.match(selectedFlightHTML, /Economy(?:<!-- -->)? · (?:<!-- -->)?Flexible/);
+assert.match(selectedFlightHTML, /<dt>Departure<\/dt><dd><time/);
+assert.match(selectedFlightHTML, /<dt>Fare per adult<\/dt>/);
+assert.match(selectedFlightHTML, /<span>Fare total<\/span><strong>/);
+assert.match(selectedFlightHTML, /Selected Economy, Flexible\. View summary/);
+
+const customer = await login("customer");
+const tripPath = "/api/v1/trips";
+const staySelection = { offer: firstProperty.id, room: doubleRoom.id, checkIn: hotels.check_in,
+  checkOut: hotels.check_out, rooms: 2, rateOption: breakfast.id };
+const fareSelection = { offer: firstFlight.id, cabin: "economy", rateOption: flexibleFare.id };
+await response(tripPath, 422, { method: "POST", cookie: customer, body: {
+  title: "Invalid room option", travelers: 2, selection: { ...staySelection, room: familyRoom.id },
+} });
+const createTrip = await response(tripPath, 201, { method: "POST", cookie: customer, body: {
+  title: "Package comparison", travelers: 2, selection: staySelection,
+} });
+let trip = await createTrip.json();
+const draftPath = `${tripPath}/${trip.id}`;
+try {
+  assert.equal(trip.totalIDR, breakfast.totalIDR * 2);
+  assert.equal(trip.items[0].selection.rateOption, breakfast.id);
+  assert.equal(trip.items[0].details.rateOptionName, "With breakfast");
+  await response(`${draftPath}/items`, 422, { method: "POST", cookie: customer, body: {
+    revision: trip.revision, selection: { ...fareSelection, cabin: "business" },
+  } });
+  trip = await (await response(`${draftPath}/items`, 200, { method: "POST", cookie: customer, body: {
+    revision: trip.revision, selection: fareSelection,
+  } })).json();
+  assert.equal(trip.totalIDR, breakfast.totalIDR * 2 + flexibleFare.unitIDR * 2);
+  assert.equal(trip.items.find(({ kind }) => kind === "airline").details.checkedBagKG, 30);
+  trip = await (await response(draftPath, 200, { method: "PATCH", cookie: customer, body: {
+    revision: trip.revision, travelers: 3,
+  } })).json();
+  assert.equal(trip.totalIDR, breakfast.totalIDR * 2 + flexibleFare.totalIDR);
+  assert.equal(trip.items.find(({ kind }) => kind === "airline").selection.rateOption, flexibleFare.id);
+  const itinerary = await (await response(`/trips/${trip.id}`, 200, { cookie: customer })).text();
+  assert.match(itinerary, /With breakfast/);
+  assert.match(itinerary, /Economy(?:<!-- -->)? · (?:<!-- -->)?Flexible/);
+  const afterSave = await (await response(farePath, 200)).json();
+  assert.equal(afterSave[0].available, fares[0].available);
+} finally {
+  await response(draftPath, 204, { method: "DELETE", cookie: customer, body: { revision: trip.revision } });
+}
 const nextFlights = await (await response(search("/api/v1/flights",{...flights,cursor:6}), 200)).json();
 assert.ok(nextFlights.items.every((item) => !flightPage.items.some((previous) => previous.id === item.id)));
 const nonstop = await (await response(search("/api/v1/flights",{...flights,stops:0,depart_after:8,depart_before:18}), 200)).json();
