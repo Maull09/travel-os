@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { identityRequest, safeWorkspace } from "../../identity";
-import { catalogRequest, displayDate, localDate, money, offerAnchor, pickParams, propertyLocation, searchHref, stayFields, value, type Flight, type Hotel, type OfferOverview } from "../../marketplace";
+import { cabinLabel, catalogRequest, displayDate, hotelRateName, localDate, localTime, money, offerAnchor, pickParams, propertyLocation, searchHref, stayFields, value, type Flight, type Hotel, type OfferOverview } from "../../marketplace";
 import { hotelReferencePhotos, PhotoCredits, propertyDestinationPhoto, roomGallery } from "../../travel-photos";
 import type { Selection, TripSummary } from "../../trips/data";
 import { TripSelector } from "./trip-selector";
 import { HotelRooms, StayForm } from "./hotel-rooms";
-import { FlightOffer } from "./flight-offer";
+import { FlightGuide, FlightOffer } from "./flight-offer";
 import { OfferGallery } from "./offer-gallery";
 import { HotelGuide } from "./hotel-guide";
+import { OfferSummary, type SummaryDetails } from "./offer-summary";
 
 export const metadata = { title: "Offer details | TravelOS" };
 
@@ -30,6 +31,7 @@ export default async function Offer({ params, searchParams }: PageProps<"/offers
   const cabin = value(query, "cabin", offer.variants[0]);
   const selection = isFlight ? { ...query, cabin } : query;
   const selectedRoom = value(query, "roomID");
+  const rateOption = value(query, "rate_option");
   const offerURL = searchHref(path, selection);
   const hasDates = !!(value(query, "check_in") && value(query, "check_out"));
   const [fares, rooms] = await Promise.all([
@@ -38,14 +40,44 @@ export default async function Offer({ params, searchParams }: PageProps<"/offers
       ? catalogRequest<Hotel[]>(searchHref(path, pickParams(query, stayFields))) : null,
   ]);
   const schedule = fares?.[0];
-  const flight = fares?.find((fare) => fare.cabin === cabin && fare.partyTotalIDR);
-  const partyTotal = flight?.partyTotalIDR;
-  const room = rooms?.find((item) => item.roomID === selectedRoom) ?? (selectedRoom ? undefined : rooms?.[0]);
+  const flight = fares?.find((fare) => fare.cabin === cabin && fare.partyTotalIDR &&
+    (!rateOption || fare.rateOptions?.some((option) => option.id === rateOption && option.totalIDR)));
+  const room = selectedRoom ? rooms?.find((item) => item.roomID === selectedRoom &&
+    (!rateOption || item.rateOptions?.some((option) => option.id === rateOption))) : rateOption ? undefined : rooms?.[0];
+  const option = (flight ?? room)?.rateOptions?.find((item) => item.id === rateOption);
+  const partyTotal = option?.totalIDR ?? flight?.partyTotalIDR;
   const profile: { customer: boolean } | null = account?.ok ? await account.json() : null;
   const travelerCount = Number(value(query, isFlight ? "adults" : "guests", isFlight ? "1" : "2"));
-  const tripSelection: Selection | null = flight ? { offer: id, cabin: flight.cabin } : room ? {
-    offer: id, room: room.roomID, checkIn: value(query, "check_in"), checkOut: value(query, "check_out"), rooms: Number(value(query, "rooms", "1")),
+  const checkIn = value(query, "check_in");
+  const checkOut = value(query, "check_out");
+  const roomCount = Number(value(query, "rooms", "1"));
+  const tripSelection: Selection | null = flight ? { offer: id, cabin: flight.cabin, rateOption: option?.id } : room ? {
+    offer: id, room: room.roomID, checkIn, checkOut, rooms: roomCount,
+    rateOption: option?.id,
   } : null;
+  let summaryDetails: SummaryDetails | undefined;
+  if (flight && partyTotal) {
+    summaryDetails = {
+      name: `${cabinLabel(flight.cabin)} · ${option?.name ?? "Standard"}`,
+      facts: [
+        ["Route", `${flight.origin} to ${flight.destination}`],
+        ["Departure", <time key="departure" dateTime={flight.departure}>{localTime(flight.departure, flight.originZone)}</time>],
+        ["Travelers", `${travelerCount} ${travelerCount === 1 ? "adult" : "adults"}`],
+      ],
+      total: partyTotal,
+    };
+    if (travelerCount > 1) summaryDetails.facts.push(["Fare per adult", money.format(option?.unitIDR ?? flight.priceIDR)]);
+  } else if (room) {
+    summaryDetails = {
+      name: `${room.room} · ${option?.name ?? hotelRateName(room.nightlyRates)}`,
+      facts: [
+        ["Check-in", <time key="check-in" dateTime={checkIn}>{displayDate(checkIn)}</time>],
+        ["Check-out", <time key="check-out" dateTime={checkOut}>{displayDate(checkOut)}</time>],
+        ["Rooms and guests", `${roomCount} ${roomCount === 1 ? "room" : "rooms"} · ${travelerCount} ${travelerCount === 1 ? "guest" : "guests"}`],
+      ],
+      total: option?.totalIDR ?? room.totalIDR,
+    };
+  }
   let trips: TripSummary[] = [];
   if (tripSelection && profile?.customer && travelerCount <= 9) {
     const result = await identityRequest("/trips");
@@ -84,7 +116,7 @@ export default async function Offer({ params, searchParams }: PageProps<"/offers
       </nav>}
       <div className="offer-detail-layout">
         <div className="offer-detail-main">
-          {isFlight ? <FlightOffer fares={fares ?? []} cabin={cabin} path={path} query={query} reviews={offer.reviewSamples} /> : <>
+          {isFlight ? <FlightOffer fares={fares ?? []} selectedCabin={flight?.cabin} rateOption={rateOption} path={path} query={query} /> : <>
             {photoItems.length > 0 && <section className="property-photos" aria-labelledby="photos">
               <h2 id="photos">Photo references</h2>
               <OfferGallery key={id} items={photoItems} label="Hotel photos" className="hotel-photo-gallery" />
@@ -93,28 +125,22 @@ export default async function Offer({ params, searchParams }: PageProps<"/offers
               <h2 id="availability">Rooms for your stay</h2>
               <StayForm path={path} query={query} today={today} />
               {hasDates && !rooms?.length && <p className="catalog-empty" role="status">No rooms are available for that stay. Check the dates and occupancy, or try a different stay.</p>}
-              <HotelRooms path={path} query={query} rooms={offer.rooms} rates={rooms ?? []} selected={room?.roomID} hasDates={hasDates} />
+              <HotelRooms path={path} query={query} rooms={offer.rooms} rates={rooms ?? []} selected={room?.roomID} rateOption={rateOption} hasDates={hasDates} />
             </section>
-            <HotelGuide offer={offer} location={location} />
           </>}
         </div>
-        <aside className="detail-panel offer-summary" id="stay-summary" aria-labelledby="offer-summary-title">
-          <h2 id="offer-summary-title">{isFlight ? "Fare summary" : "Stay summary"}</h2>
-          {flight && partyTotal ? <>
-            <strong className="summary-price">{money.format(partyTotal)}</strong>
-            <p>{money.format(flight.priceIDR)} per adult · {travelerCount} {travelerCount === 1 ? "adult" : "adults"}</p>
-          </> : room ? <>
-            <strong className="summary-price">{money.format(room.totalIDR)}</strong>
-            <p>{room.room} · {displayDate(value(query, "check_in"))} to {displayDate(value(query, "check_out"))}</p>
-            <p>{travelerCount} {travelerCount === 1 ? "guest" : "guests"} · {value(query, "rooms", "1")} {value(query, "rooms", "1") === "1" ? "room" : "rooms"}</p>
-          </> : <p>{isFlight ? "Choose an available fare to view its price." :
-            hasDates ? "Choose an available room to view your total." : "Choose stay dates and guests to see your total."}</p>}
+        <OfferSummary kind={isFlight ? "fare" : "stay"} details={summaryDetails}
+          hint={isFlight ? "Choose an available fare to view its price." :
+            hasDates ? "Choose an available room rate to view your total." : "Choose stay dates and guests to see your total."}>
           {tripSelection && !canSave && <p className="detail-note">Trip drafts support up to 9 travelers.</p>}
           {canSave && !profile && <Link className="market-button" href={`/login?${new URLSearchParams({ returnTo: offerURL })}`}>Sign in to save to a trip</Link>}
           {profile?.customer && tripSelection && canSave &&
-            <TripSelector key={flight?.cabin ?? room?.roomID} selection={tripSelection} trips={trips}
+            <TripSelector key={`${option?.id ?? flight?.cabin ?? room?.roomID}:${travelerCount}`} selection={tripSelection} trips={trips}
               draft={value(query, "draft")} replacement={value(query, "replace")} travelers={travelerCount} />}
-        </aside>
+        </OfferSummary>
+        {(!isFlight || schedule) && <div className="offer-detail-guides">
+          {isFlight ? schedule && <FlightGuide schedule={schedule} reviews={offer.reviewSamples} /> : <HotelGuide offer={offer} location={location} />}
+        </div>}
       </div>
       <PhotoCredits />
     </main>

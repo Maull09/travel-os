@@ -116,6 +116,7 @@ components:
         checkIn: {type: string, format: date}
         checkOut: {type: string, format: date}
         rooms: {type: integer, minimum: 1, maximum: 8}
+        rateOption: {type: string, format: uuid, description: Rate option scoped to the selected room type or flight and cabin. Omit to use the base rate.}
       oneOf:
         - required: [cabin]
         - required: [room, checkIn, checkOut, rooms]

@@ -434,7 +434,9 @@ button:disabled {
 .market-button:hover, .marketplace button:not(.secondary-button):hover { background: #582132; color: white; }
 .marketplace .secondary-button:hover { color: var(--primary); background: var(--champagne); }
 .offer-back { margin-block-end: 0.75rem; }
-.offer-detail-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); align-items: start; gap: 1.5rem; }
+.offer-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 26%); align-items: start; gap: 1.5rem; }
+.offer-detail-main, .offer-detail-guides { grid-column: 1; min-inline-size: 0; }
+.offer-detail-guides > section:first-child { margin-block-start: 0; }
 .detail-panel { padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--line); border-radius: 0.85rem; background: var(--surface); }
 .detail-panel h3 { margin-block: 1.5rem 0.35rem; }
 .detail-panel p { margin-block: 0.45rem 0; overflow-wrap: anywhere; }
@@ -466,24 +468,93 @@ button:disabled {
 }
 .itinerary-line::before { inset-inline-start: 0; }
 .itinerary-line::after { inset-inline-end: 0; }
-.airport-guide-grid, .hotel-facility-groups {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem;
-  margin-block-start: 1rem;
+.hotel-facility-groups { margin-block-start: 0.85rem; }
+.hotel-facility-groups > div { border-block-start: 1px solid var(--line); padding-block: 0.7rem; }
+.hotel-facility-groups > div:last-child { padding-block-end: 0; }
+.hotel-facility-groups h3 { margin: 0 0 0.45rem; font-size: 1rem; }
+.hotel-facility-groups .amenity-tags { display: grid; gap: 0.4rem; margin: 0; }
+.hotel-facility-groups .amenity-tags li { padding: 0; border: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.airport-guide { container-type: inline-size; }
+.airport-guide-grid { display: grid; gap: 0.8rem; margin-block-start: 0.85rem; }
+.airport-guide-card {
+  display: flex; flex-direction: column; gap: 0.7rem; min-inline-size: 0; padding: 0.9rem;
+  border: 1px solid var(--line); border-radius: 0.8rem; background: var(--surface);
 }
-.airport-guide-card { min-inline-size: 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.6rem; }
-.airport-guide-card .detail-photo-frame { block-size: auto; aspect-ratio: 16 / 9; }
-.airport-guide-card h3, .hotel-facility-groups h3 { margin-block: 0.25rem 0.4rem; }
-.airport-guide-card h4 { margin-block: 0.8rem 0; }
-.hotel-facility-groups > div { border-block-start: 1px solid var(--line); padding-block-start: 0.45rem; }
+.airport-guide-role {
+  display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+  margin-block-end: 0.4rem; color: var(--muted); font-size: 0.82rem; font-weight: 700;
+}
+.airport-guide-role strong { padding: 0.2rem 0.5rem; border-radius: 0.35rem; background: var(--champagne); color: var(--primary); }
+.airport-guide-heading h3 { margin: 0; font-size: 1.05rem; text-wrap: balance; }
+.airport-guide-photo .detail-photo-frame { block-size: auto; aspect-ratio: 16 / 9; border-radius: 0.55rem; }
+.detail-photo.airport-guide-photo figcaption { margin-block-start: 0.35rem; font-size: 0.75rem; }
+.airport-guide-description { margin: 0; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+.airport-guide-facilities { padding-block-start: 0.65rem; border-block-start: 1px solid var(--line); }
+.airport-guide-facilities h4 { margin: 0 0 0.5rem; font-size: 0.875rem; }
+.airport-facility-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem 0.75rem;
+  list-style: none; padding: 0; margin: 0; font-size: 0.82rem;
+}
+.airport-facility-list li { align-items: start; overflow-wrap: anywhere; }
+.airport-guide-footer { margin-block-start: auto; }
+.airport-guide-footer .market-button { inline-size: 100%; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; }
+.airport-guide-footer svg { flex: none; }
+@container (min-width: 34rem) {
+  .airport-guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .airport-guide-grid[data-complete] .airport-guide-card { display: grid; grid-row: span 5; grid-template-rows: subgrid; }
+}
 .fare-panel, .property-section { margin-block-start: 1.25rem; }
-.fare-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.55rem; }
-.fare-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.7rem; border: 1px solid var(--line); border-radius: 0.55rem; }
-.fare-list .selected-fare { background: var(--champagne); }
-.fare-list h3 { margin: 0; }
-.fare-list .selected-room { color: var(--primary); font-size: 0.87rem; }
-.offer-summary { position: sticky; inset-block-start: 1rem; }
-.offer-summary .market-button { margin-block-start: 1rem; }
-.offer-summary .summary-price { display: block; color: var(--primary); font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-block-start: 0.7rem; }
+.fare-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: 1.2rem; }
+.fare-list h3 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.cabin-group + .cabin-group { padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.rate-choice-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+  list-style: none; gap: 0.65rem; margin: 0; padding: 0;
+}
+.rate-choice {
+  display: grid; grid-row: span 4; grid-template-rows: subgrid; gap: 0; padding: 0.85rem;
+  border: 1px solid var(--line); border-radius: 0.65rem; background: var(--surface);
+  min-inline-size: 0; overflow-wrap: anywhere;
+}
+.rate-choice.rate-choice-selected { border-color: var(--primary); background: var(--background); }
+.rate-choice h4 { grid-row: 1; margin: 0; color: var(--primary); font-size: 1rem; }
+.rate-choice-benefits { grid-row: 2; display: grid; align-content: start; gap: 0.55rem; }
+.rate-choice-benefits:not(:empty) { margin-block-start: 0.55rem; }
+.rate-choice .rate-highlights { display: grid; gap: 0.4rem; }
+.rate-choice .rate-highlights li { padding: 0; border: 0; background: transparent; }
+.rate-choice > .rate-conditions { grid-row: 3; align-self: start; margin-block-start: 0.55rem; }
+.rate-choice-pricing {
+  grid-row: 4; align-self: end; display: grid; gap: 0.65rem; margin-block-start: 0.4rem; padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+.rate-choice-pricing .market-button { font-size: 0.85rem; text-align: center; }
+.offer-summary {
+  grid-column: 2; grid-row: 1 / span 2; position: sticky; inset-block-start: 1rem; min-inline-size: 0;
+  border: 1px solid var(--line); border-radius: 0.85rem; background: var(--surface);
+}
+.offer-summary-heading {
+  padding: 0.8rem 1rem; border-block-end: 1px solid var(--line); border-radius: 0.8rem 0.8rem 0 0;
+  background: color-mix(in srgb, var(--champagne) 45%, var(--surface));
+}
+.offer-summary-heading h2 { margin: 0; font-size: 1.35rem; }
+.offer-summary-body { display: grid; gap: 0.75rem; padding: 1rem; overflow-wrap: anywhere; }
+.offer-summary .summary-selection { margin: 0; font-size: 1rem; }
+.summary-facts { display: grid; gap: 0.45rem; margin: 0; font-size: 0.875rem; }
+.summary-facts > div, .summary-total { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.summary-facts dt { color: var(--muted); }
+.summary-facts dd { margin: 0; text-align: end; font-weight: 650; }
+.summary-total { flex-wrap: wrap; padding-block-start: 0.75rem; border-block-start: 1px solid var(--line); font-weight: 700; }
+.summary-total strong { color: var(--primary); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.offer-summary-body > p { margin: 0; }
+.offer-summary-hint { color: var(--muted); font-size: 0.875rem; }
+.offer-summary .market-button { inline-size: 100%; text-align: center; }
+.offer-trip-form.search-form { margin: 0; padding: 0.85rem 0 0; border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: transparent; }
+.offer-trip-form legend { font-size: 0.925rem; }
+.offer-trip-fields { display: grid; grid-template-columns: minmax(0, 1fr) 5.25rem; gap: 0.65rem; }
+.offer-trip-fields label { display: grid; gap: 0.25rem; min-inline-size: 0; font-size: 0.82rem; }
+.offer-trip-target { grid-column: 1 / -1; }
+.offer-trip-form-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; margin-block-start: 0.75rem; }
+.offer-trip-form-actions .market-button { font-size: 0.82rem; }
 .detail-note { color: var(--muted); font-size: 0.875rem; }
 .hotel-rooms { scroll-margin-block-start: 1rem; }
 .room-card { grid-template-columns: minmax(0, 1fr); }
@@ -499,11 +570,33 @@ button:disabled {
   gap: 0.5rem 1rem; list-style: none; margin: 0.75rem 0; padding: 0; font-size: 0.85rem;
 }
 .room-rate {
-  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start; gap: 0.5rem 1rem; padding-block-start: 0.8rem; border-block-start: 1px solid var(--line);
+  grid-column: 1 / -1; display: grid; gap: 0.55rem;
+  padding-block-start: 0.8rem; border-block-start: 1px solid var(--line);
 }
-.room-rate-action { color: var(--primary); text-align: end; }
-.room-rate-terms { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; }
+.room-date-link { justify-self: start; font-size: 0.875rem; }
+.rate-highlights {
+  display: flex; flex-wrap: wrap; gap: 0.4rem 0.55rem; list-style: none; margin: 0; padding: 0;
+}
+.rate-highlights li {
+  max-inline-size: 100%; box-sizing: border-box; padding: 0.32rem 0.55rem; border: 1px solid var(--line);
+  border-radius: 0.35rem; background: var(--surface); color: var(--text); font-size: 0.83rem; overflow-wrap: anywhere;
+}
+.rate-conditions summary {
+  box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 0.55rem;
+  min-block-size: 2.75rem; padding: 0.45rem 0.55rem; border-radius: 0.4rem;
+  list-style: none; font-size: 0.83rem; line-height: 1.3;
+}
+.rate-conditions summary::-webkit-details-marker { display: none; }
+.rate-conditions summary::after {
+  content: ""; inline-size: 0.42rem; block-size: 0.42rem; flex-shrink: 0; margin-inline-end: 0.18rem;
+  border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: rotate(45deg);
+}
+.rate-conditions summary:hover, .rate-conditions[open] summary { background: var(--champagne); }
+.rate-conditions[open] summary::after { transform: rotate(225deg); }
+.rate-conditions p { margin: 0; padding: 0.55rem; color: var(--muted); font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.rate-night-policies { list-style: none; margin: 0 0 0.6rem; padding: 0; }
+.rate-night-policies > li { display: grid; gap: 0.45rem; padding: 0.55rem; border-block-start: 1px solid var(--line); font-size: 0.85rem; }
+.rate-night-policies p { padding: 0; }
 .room-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -543,10 +636,7 @@ button:disabled {
   background: var(--champagne);
 }
 .detail-photo figcaption { margin-block-start: 0.45rem; color: var(--muted); font-size: 0.82rem; }
-.nightly-breakdown summary, .offer-faq summary { min-block-size: 2.75rem; align-content: center; cursor: pointer; font-weight: 750; color: var(--primary); }
-.nightly-breakdown dl { margin: 0; }
-.nightly-breakdown dl > div { display: flex; justify-content: space-between; gap: 0.45rem; border-block-start: 1px solid var(--line); padding-block: 0.4rem; }
-.nightly-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; text-align: end; }
+.offer-faq summary { min-block-size: 2.75rem; align-content: center; cursor: pointer; font-weight: 750; color: var(--primary); }
 .location-list, .review-list { list-style: none; margin: 0.75rem 0 0; padding: 0; }
 .location-map { margin-block-start: 0.8rem; }
 .location-map iframe {
@@ -602,7 +692,7 @@ button:disabled {
   .flight-card .offer-price, .hotel-card-footer { padding-block-start: 0.75rem; border-block-start: 1px solid var(--line); }
   .hotel-card-footer { justify-items: start; }
   .hotel-card-footer .offer-card-actions { justify-content: start; }
-  .offer-summary { position: static; }
+  .offer-summary { position: static; grid-column: 1; grid-row: auto; }
   .search-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .route-fields { grid-column: 1 / -1; }
   .search-fields button[type=submit] { grid-column: 1 / -1; }

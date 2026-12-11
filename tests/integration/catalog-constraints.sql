@@ -31,4 +31,14 @@ INSERT INTO public.room_night_inventory VALUES ('77777777-7777-4777-8777-7777777
 SELECT pg_temp.reject($sql$UPDATE public.room_types SET occupancy = 0 WHERE id = '77777777-7777-4777-8777-777777777777'$sql$);
 SELECT pg_temp.reject($sql$UPDATE public.room_night_inventory SET stay_date = 'infinity' WHERE room_type_id = '77777777-7777-4777-8777-777777777777'$sql$);
 SELECT pg_temp.reject($sql$UPDATE public.room_night_inventory SET sold = 4 WHERE room_type_id = '77777777-7777-4777-8777-777777777777'$sql$);
+
+INSERT INTO public.rate_options (id,room_type_id,name,price_delta_idr,terms)
+VALUES ('88888888-8888-4888-8888-888888888888','77777777-7777-4777-8777-777777777777','With breakfast',25000,'Breakfast included');
+SELECT pg_temp.reject($sql$UPDATE public.rate_options SET flight_instance_id = '55555555-5555-4555-8555-555555555555', cabin = 'economy' WHERE id = '88888888-8888-4888-8888-888888888888'$sql$);
+SELECT pg_temp.reject($sql$UPDATE public.rate_options SET checked_bag_kg = 25 WHERE id = '88888888-8888-4888-8888-888888888888'$sql$);
+SELECT pg_temp.reject($sql$UPDATE public.rate_options SET room_type_id = NULL WHERE id = '88888888-8888-4888-8888-888888888888'$sql$);
+
+INSERT INTO public.rate_options (id,flight_instance_id,cabin,name,price_delta_idr,terms)
+VALUES ('99999999-9999-4999-8999-999999999999','55555555-5555-4555-8555-555555555555','economy','Flexible',50000,'Changes allowed');
+SELECT pg_temp.reject($sql$UPDATE public.rate_options SET cabin = 'first' WHERE id = '99999999-9999-4999-8999-999999999999'$sql$);
 ROLLBACK;

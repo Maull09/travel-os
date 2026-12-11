@@ -39,8 +39,12 @@ func (s service) overview(w http.ResponseWriter, r *http.Request) {
 		       COALESCE((SELECT json_agg(json_strip_nulls(json_build_object(
 		           'id', t.id, 'name', t.name, 'occupancy', t.occupancy, 'description', t.description,
 		           'bedSetup', t.bed_setup, 'sizeM2', t.size_m2, 'view', t.room_view,
-		           'features', t.features, 'demoGallery', t.demo_gallery
-		       )) ORDER BY t.occupancy, t.name, t.id) FROM public.room_types t WHERE t.property_id=p.id), '[]'),
+		           'features', t.features, 'demoGallery', t.demo_gallery,
+		           'standardRate', CASE WHEN r.room_type_id IS NOT NULL THEN
+		               json_build_object('terms', r.terms, 'inclusions', `+hotelRateInclusions+`) END,
+		           'rateOptions', `+rateOptionsJSON(`choice.room_type_id=t.id`, false)+`
+		       )) ORDER BY t.occupancy, t.name, t.id)
+		       FROM public.room_types t LEFT JOIN public.rate_plans r ON r.room_type_id=t.id WHERE t.property_id=p.id), '[]'),
 		       COALESCE(p.description,''), COALESCE(left(p.check_in_time::text,5),''),
 		       COALESCE(left(p.check_out_time::text,5),''), COALESCE(to_json(p.house_rules),'[]'),
 		       COALESCE((SELECT json_agg(json_build_object('id', r.id, 'score', r.score, 'title', r.title,

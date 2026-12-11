@@ -1,11 +1,20 @@
 export type SearchParams = Record<string, string | string[] | undefined>;
 export type Destination = { code: string; city: string; timezone: string; flights: boolean; hotels: boolean };
-export type Flight = {
+export type RateInclusions = {
+  refundable?: boolean; reschedulable?: boolean; mealIncluded?: boolean; services?: string[];
+};
+export type RateDetails = { terms: string; inclusions?: RateInclusions | null };
+export type NightlyRate = RateDetails & { date: string; nightlyIDR: number };
+export type RateOption = RateDetails & { id: string; name: string };
+export type PricedRateOption = RateOption & {
+  unitIDR: number; totalIDR?: number; checkedBagKG?: number; nightlyRates?: NightlyRate[];
+};
+export type Flight = RateDetails & {
   id: string; airline: string; number: string; origin: string; destination: string;
   departure: string; arrival: string; originZone: string; destinationZone: string;
   stops: number; cabin: string; priceIDR: number; available: number; durationMinutes: number;
-  terms: string;
   originCity: string; destinationCity: string; carryOnKG?: number; checkedBagKG?: number; partyTotalIDR?: number;
+  rateOptions?: PricedRateOption[]; rateOptionName?: string;
 };
 export type Property = {
   id: string; name: string; address: string; destination: string; amenities: string[];
@@ -14,11 +23,13 @@ export type Property = {
 };
 export type Hotel = Property & {
   roomID: string; room: string; timezone: string; occupancy: number; nightlyIDR: number; totalIDR: number; terms: string;
-  nightlyRates?: { date: string; nightlyIDR: number }[];
+  nightlyRates?: NightlyRate[]; rateOptions?: PricedRateOption[]; rateOptionName?: string;
 };
 export type RoomOverview = {
   id: string; name: string; occupancy: number; features: string[];
   description?: string; bedSetup?: string; sizeM2?: number; view?: string; demoGallery?: "double" | "family";
+  standardRate?: RateDetails;
+  rateOptions?: RateOption[];
 };
 export type OfferOverview = {
   kind: "airline" | "hotel"; name: string; location: string; variants: string[]; rooms: RoomOverview[];
@@ -75,6 +86,16 @@ export async function catalogRequest<T>(path: string): Promise<T | null> {
 }
 
 export const money = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+
+export function hotelRateName(rates: RateDetails[] = []) {
+  const names = rates.map(({ inclusions }) => {
+    if (inclusions?.refundable && inclusions.reschedulable) return "Flexible";
+    if (inclusions?.mealIncluded === true) return "With breakfast";
+    if (inclusions?.mealIncluded === false) return "Room only";
+    return "Standard rate";
+  });
+  return names.length && names.every((name) => name === names[0]) ? names[0] : "Standard rate";
+}
 
 export function localDate(iso: string, zone: string) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));

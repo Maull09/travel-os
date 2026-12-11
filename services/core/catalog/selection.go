@@ -15,12 +15,13 @@ import (
 var ErrInvalidSelection = errors.New("invalid offer selection")
 
 type Selection struct {
-	Offer    string `json:"offer"`
-	Cabin    string `json:"cabin,omitempty"`
-	Room     string `json:"room,omitempty"`
-	CheckIn  string `json:"checkIn,omitempty"`
-	CheckOut string `json:"checkOut,omitempty"`
-	Rooms    int    `json:"rooms,omitempty"`
+	Offer      string `json:"offer"`
+	Cabin      string `json:"cabin,omitempty"`
+	Room       string `json:"room,omitempty"`
+	CheckIn    string `json:"checkIn,omitempty"`
+	CheckOut   string `json:"checkOut,omitempty"`
+	Rooms      int    `json:"rooms,omitempty"`
+	RateOption string `json:"rateOption,omitempty"`
 }
 
 type Estimate struct {
@@ -38,6 +39,10 @@ func EstimateSelection(ctx context.Context, tx *sql.Tx, selection Selection, tra
 	if offerID.Scan(selection.Offer) != nil || !offerID.Valid || travelers < 1 || travelers > 9 {
 		return Estimate{}, ErrInvalidSelection
 	}
+	var optionID pgtype.UUID
+	if selection.RateOption != "" && (optionID.Scan(selection.RateOption) != nil || !optionID.Valid) {
+		return Estimate{}, ErrInvalidSelection
+	}
 	var kind string
 	err := tx.QueryRowContext(ctx, `SELECT kind FROM public.catalog_offers WHERE id=$1 AND state='published'`, offerID).Scan(&kind)
 	if err != nil {
@@ -49,10 +54,28 @@ func EstimateSelection(ctx context.Context, tx *sql.Tx, selection Selection, tra
 			selection.CheckIn != "" || selection.CheckOut != "" {
 			return Estimate{}, ErrInvalidSelection
 		}
-		f, err := scanFlight(tx.QueryRowContext(ctx, flightColumns+`
-		  AND o.id=$1 AND i.cabin=$2 AND i.capacity-i.held-i.sold >= $3`, offerID, selection.Cabin, travelers))
+		columns := flightColumns
+		var raw json.RawMessage
+		var options *json.RawMessage
+		if optionID.Valid {
+			columns, options = flightDetails, &raw
+		}
+		f, err := readFlight(tx.QueryRowContext(ctx, columns+`
+		  AND o.id=$1 AND i.cabin=$2 AND i.capacity-i.held-i.sold >= $3`, offerID, selection.Cabin, travelers), options)
 		if err != nil {
 			return Estimate{}, err
+		}
+		if optionID.Valid {
+			priced, err := flightRateOptions(raw, f, travelers)
+			if err != nil {
+				return Estimate{}, err
+			}
+			option, err := selectedRateOption(priced, optionID.String())
+			if err != nil {
+				return Estimate{}, err
+			}
+			f.RateOptionName, f.Terms, f.Inclusions = option.Name, option.Terms, option.Inclusions
+			f.Price, f.PartyTotal, f.CheckedBagKG = option.UnitIDR, option.TotalIDR, option.CheckedBagKG
 		}
 		location, err := time.LoadLocation(f.OriginZone)
 		if err != nil {
@@ -81,10 +104,26 @@ func EstimateSelection(ctx context.Context, tx *sql.Tx, selection Selection, tra
 		selection.Rooms < 1 || selection.Rooms > 8 || selection.Rooms > travelers {
 		return Estimate{}, ErrInvalidSelection
 	}
-	h, err := scanHotel(tx.QueryRowContext(ctx, hotelStay+` AND p.id=$5 AND t.id=$6`+hotelGroups,
-		selection.CheckIn, selection.CheckOut, selection.Rooms, travelers, offerID, room))
+	var raw json.RawMessage
+	h, err := readHotel(tx.QueryRowContext(ctx, hotelStayWithRates+` AND p.id=$5 AND t.id=$6`+hotelGroups,
+		selection.CheckIn, selection.CheckOut, selection.Rooms, travelers, offerID, room), &raw, false)
 	if err != nil {
 		return Estimate{}, err
+	}
+	if optionID.Valid {
+		priced, err := hotelRateOptions(raw, h.NightlyRates, selection.Rooms)
+		if err != nil {
+			return Estimate{}, err
+		}
+		option, err := selectedRateOption(priced, optionID.String())
+		if err != nil {
+			return Estimate{}, err
+		}
+		h.RateOptionName, h.Terms, h.Price, h.Total = option.Name, option.Terms, option.UnitIDR, option.TotalIDR
+		h.NightlyRates, err = json.Marshal(option.NightlyRates)
+		if err != nil {
+			return Estimate{}, err
+		}
 	}
 	result.Starts, result.Ends = selection.CheckIn, selection.CheckOut
 	result.Variant = h.RoomID

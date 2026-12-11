@@ -125,47 +125,65 @@ func parseFilters(query url.Values, hotel bool) (filters, bool) {
 }
 
 type flightResult struct {
-	ID              string    `json:"id"`
-	Airline         string    `json:"airline"`
-	Number          string    `json:"number"`
-	Origin          string    `json:"origin"`
-	Destination     string    `json:"destination"`
-	Departure       time.Time `json:"departure"`
-	Arrival         time.Time `json:"arrival"`
-	OriginZone      string    `json:"originZone"`
-	DestinationZone string    `json:"destinationZone"`
-	Stops           int       `json:"stops"`
-	Cabin           string    `json:"cabin"`
-	Price           int64     `json:"priceIDR"`
-	Available       int       `json:"available"`
-	Duration        int       `json:"durationMinutes"`
-	Terms           string    `json:"terms"`
-	OriginCity      string    `json:"originCity"`
-	DestinationCity string    `json:"destinationCity"`
-	CarryOnKG       *int      `json:"carryOnKG,omitempty"`
-	CheckedBagKG    *int      `json:"checkedBagKG,omitempty"`
-	PartyTotal      int64     `json:"partyTotalIDR,omitempty"`
+	ID              string          `json:"id"`
+	Airline         string          `json:"airline"`
+	Number          string          `json:"number"`
+	Origin          string          `json:"origin"`
+	Destination     string          `json:"destination"`
+	Departure       time.Time       `json:"departure"`
+	Arrival         time.Time       `json:"arrival"`
+	OriginZone      string          `json:"originZone"`
+	DestinationZone string          `json:"destinationZone"`
+	Stops           int             `json:"stops"`
+	Cabin           string          `json:"cabin"`
+	Price           int64           `json:"priceIDR"`
+	Available       int             `json:"available"`
+	Duration        int             `json:"durationMinutes"`
+	Terms           string          `json:"terms"`
+	OriginCity      string          `json:"originCity"`
+	DestinationCity string          `json:"destinationCity"`
+	CarryOnKG       *int            `json:"carryOnKG,omitempty"`
+	CheckedBagKG    *int            `json:"checkedBagKG,omitempty"`
+	PartyTotal      int64           `json:"partyTotalIDR,omitempty"`
+	Inclusions      json.RawMessage `json:"inclusions"`
+	RateOptions     []rateOption    `json:"rateOptions,omitempty"`
+	RateOptionName  string          `json:"rateOptionName,omitempty"`
 }
 
-const flightColumns = `SELECT o.id,p.name,f.flight_number,f.origin,f.destination,
+const flightSelect = `SELECT o.id,p.name,f.flight_number,f.origin,f.destination,
 	f.departure_at,f.arrival_at,a.timezone,b.timezone,f.stops,i.cabin,COALESCE(rate.price_idr,i.price_idr) AS price_idr,
 	i.capacity-i.held-i.sold,(extract(epoch FROM (f.arrival_at-f.departure_at))/60)::int,
-	COALESCE(rate.terms,''),
-	a.city AS origin_city,b.city AS destination_city,i.carry_on_kg,i.checked_bag_kg
+	COALESCE(rate.terms,i.fare_conditions,''),
+	a.city AS origin_city,b.city AS destination_city,i.carry_on_kg,i.checked_bag_kg,
+	CASE WHEN rate.id IS NULL THEN jsonb_strip_nulls(jsonb_build_object(
+		'refundable',i.refundable,'reschedulable',i.reschedulable,'mealIncluded',i.meal_included,'services',i.services
+	)) ELSE 'null'::jsonb END`
+const flightFrom = `
 	FROM public.catalog_offers o JOIN public.partners p ON p.id=o.partner_id
 	JOIN public.flight_instances f ON f.id=o.id JOIN public.flight_inventory i ON i.flight_instance_id=o.id
 	JOIN public.airports a ON a.code=f.origin JOIN public.airports b ON b.code=f.destination
 	LEFT JOIN public.catalog_rates rate ON rate.flight_id=f.id AND rate.cabin=i.cabin AND NOT rate.archived
 		AND daterange(rate.begins,rate.ends,'[)') @> (f.departure_at AT TIME ZONE a.timezone)::date
 	WHERE o.state='published' AND f.departure_at>now()`
+const flightColumns = flightSelect + flightFrom
+
+var flightDetails = flightSelect + `,` + rateOptionsJSON(`choice.flight_instance_id=f.id AND choice.cabin=i.cabin`, true) + flightFrom
 
 type scanner interface{ Scan(...any) error }
 
 func scanFlight(row scanner) (flightResult, error) {
+	return readFlight(row, nil)
+}
+
+func readFlight(row scanner, options *json.RawMessage) (flightResult, error) {
 	var f flightResult
-	err := row.Scan(&f.ID, &f.Airline, &f.Number, &f.Origin, &f.Destination, &f.Departure, &f.Arrival, &f.OriginZone,
+	fields := []any{&f.ID, &f.Airline, &f.Number, &f.Origin, &f.Destination, &f.Departure, &f.Arrival, &f.OriginZone,
 		&f.DestinationZone, &f.Stops, &f.Cabin, &f.Price, &f.Available, &f.Duration, &f.Terms,
-		&f.OriginCity, &f.DestinationCity, &f.CarryOnKG, &f.CheckedBagKG)
+		&f.OriginCity, &f.DestinationCity, &f.CarryOnKG, &f.CheckedBagKG, &f.Inclusions}
+	if options != nil {
+		fields = append(fields, options)
+	}
+	err := row.Scan(fields...)
 	f.Departure = f.Departure.UTC()
 	f.Arrival = f.Arrival.UTC()
 	return f, err
@@ -208,21 +226,23 @@ func (s service) flights(w http.ResponseWriter, r *http.Request) {
 }
 
 type hotelResult struct {
-	ID            string          `json:"id"`
-	RoomID        string          `json:"roomID"`
-	Name          string          `json:"name"`
-	Address       string          `json:"address"`
-	Destination   string          `json:"destination"`
-	Timezone      string          `json:"timezone"`
-	Amenities     json.RawMessage `json:"amenities"`
-	Room          string          `json:"room"`
-	Occupancy     int             `json:"occupancy"`
-	Price         int64           `json:"nightlyIDR"`
-	Total         int64           `json:"totalIDR"`
-	Available     int             `json:"available"`
-	Terms         string          `json:"terms"`
-	NightlyRates  json.RawMessage `json:"nightlyRates,omitempty"`
-	SampleReviews json.RawMessage `json:"sampleReviews,omitempty"`
+	ID             string          `json:"id"`
+	RoomID         string          `json:"roomID"`
+	Name           string          `json:"name"`
+	Address        string          `json:"address"`
+	Destination    string          `json:"destination"`
+	Timezone       string          `json:"timezone"`
+	Amenities      json.RawMessage `json:"amenities"`
+	Room           string          `json:"room"`
+	Occupancy      int             `json:"occupancy"`
+	Price          int64           `json:"nightlyIDR"`
+	Total          int64           `json:"totalIDR"`
+	Available      int             `json:"available"`
+	Terms          string          `json:"terms"`
+	NightlyRates   json.RawMessage `json:"nightlyRates,omitempty"`
+	SampleReviews  json.RawMessage `json:"sampleReviews,omitempty"`
+	RateOptions    []rateOption    `json:"rateOptions,omitempty"`
+	RateOptionName string          `json:"rateOptionName,omitempty"`
 }
 
 const hotelStayColumns = `SELECT p.id,t.id,p.name,p.address,p.destination,p.timezone,to_json(p.amenities),
@@ -237,25 +257,28 @@ const hotelStayFrom = `
 	` + hotelNightRateJoin + `
 	WHERE o.state='published' AND t.occupancy*$3::bigint >= $4 AND ($1::date >= (now() AT TIME ZONE p.timezone)::date)`
 const hotelStay = hotelStayColumns + hotelStayFrom
-const hotelStayWithRates = hotelStayColumns + `,
-	json_agg(json_build_object('date',n.stay_date,'nightlyIDR',COALESCE(rate.price_idr,r.price_idr)) ORDER BY n.stay_date)` + hotelStayFrom
+const hotelRateInclusions = `jsonb_strip_nulls(jsonb_build_object(
+	'refundable',r.refundable,'reschedulable',r.reschedulable,'mealIncluded',r.breakfast_included,'services',r.services
+))`
+
+var hotelStayWithRates = hotelStayColumns + `,
+	json_agg(json_build_object('date',n.stay_date,'nightlyIDR',COALESCE(rate.price_idr,r.price_idr),
+		'terms',COALESCE(rate.terms,r.terms),'inclusions',CASE WHEN rate.id IS NULL THEN ` + hotelRateInclusions + ` END)
+		ORDER BY n.stay_date),` + rateOptionsJSON(`choice.room_type_id=t.id`, true) + hotelStayFrom
+
 const hotelGroups = ` GROUP BY p.id,t.id,r.room_type_id
 	HAVING count(*) = ($2::date-$1::date) AND min(n.capacity-n.held-n.sold) >= $3::bigint`
 
-func scanHotel(row scanner) (hotelResult, error) {
-	return readHotel(row, false, false)
-}
-
 func scanHotelListing(row scanner) (hotelResult, error) {
-	return readHotel(row, false, true)
+	return readHotel(row, nil, true)
 }
 
-func readHotel(row scanner, includeNightlyRates, includeReviews bool) (hotelResult, error) {
+func readHotel(row scanner, options *json.RawMessage, includeReviews bool) (hotelResult, error) {
 	var h hotelResult
 	fields := []any{&h.ID, &h.RoomID, &h.Name, &h.Address, &h.Destination, &h.Timezone, &h.Amenities,
 		&h.Room, &h.Occupancy, &h.Price, &h.Total, &h.Available, &h.Terms}
-	if includeNightlyRates {
-		fields = append(fields, &h.NightlyRates)
+	if options != nil {
+		fields = append(fields, &h.NightlyRates, options)
 	}
 	if includeReviews {
 		fields = append(fields, &h.SampleReviews)
@@ -390,7 +413,11 @@ func (s service) offer(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	result := []hotelResult{}
 	for rows.Next() {
-		h, err := readHotel(rows, true, false)
+		var raw json.RawMessage
+		h, err := readHotel(rows, &raw, false)
+		if err == nil {
+			h.RateOptions, err = hotelRateOptions(raw, h.NightlyRates, f.rooms)
+		}
 		if !ok(w, err) {
 			return
 		}
@@ -417,16 +444,22 @@ func (s service) flightFares(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "invalid_search")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), flightColumns+`
+	rows, err := s.db.QueryContext(r.Context(), flightDetails+`
 		AND o.id=$1 ORDER BY price_idr,i.cabin`, id)
 	if !ok(w, err) {
 		return
 	}
 	defer rows.Close()
 	fares := []flightResult{}
-	scan := scanFlightForAdults(adults)
 	for rows.Next() {
-		fare, err := scan(rows)
+		var raw json.RawMessage
+		fare, err := readFlight(rows, &raw)
+		if err == nil {
+			if fare.Available >= adults {
+				fare.PartyTotal = fare.Price * int64(adults)
+			}
+			fare.RateOptions, err = flightRateOptions(raw, fare, adults)
+		}
 		if !ok(w, err) {
 			return
 		}

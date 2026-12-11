@@ -15,6 +15,7 @@ const paths = {
   view: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
   pin: "M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Zm-8 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
   clock: "M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+  refund: "M4 5v5h5M4 10a8 8 0 1 1 1 7m7-9v4l3 2",
   star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z",
   luggage: "M6 7h12v13H6zM9 7V4h6v3M9 10v7m6-7v7",
   train: "M6 3h12v14H6zM6 10h12M8 17l-2 4m10-4 2 4M9 14h.01m6 0h.01",
@@ -24,6 +25,8 @@ const paths = {
   tv: "M3 5h18v13H3zM8 21h8m-4-3v3",
   safe: "M4 5h16v14H4zM14 12h3m-5 0a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z",
   store: "M3 9h18l-2-5H5Zm2 0v11h14V9m-9 11v-6h4v6",
+  room: "M4 21h16M7 21V4h10v17m-7-8h.01",
+  external: "M13 5h6v6m0-6-9 9m6-1v6H5V8h6",
   check: "m5 12 4 4L19 6",
 };
 
@@ -35,6 +38,7 @@ const facilityIcons: Partial<Record<string, keyof typeof paths>> = {
   "airport rail": "train", skytrain: "train", "luggage storage": "luggage", "baggage trolleys": "luggage",
   "fitness center": "gym", garden: "leaf", terrace: "leaf", "24-hour front desk": "clock",
   tv: "tv", safe: "safe", lounges: "seat", shops: "store", atms: "safe", "currency exchange": "safe",
+  "nursing rooms": "guests", "children’s play areas": "guests", "prayer rooms": "room",
 };
 
 export function TravelIcon({ name }: { name: keyof typeof paths }) {
