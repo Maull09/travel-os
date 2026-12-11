@@ -176,7 +176,9 @@ Base room rates and cabin inventory can record refund and reschedule eligibility
 
 Alternative rates in `rate_options` belong to one room type or to one flight and cabin. Each has its own terms and integer IDR adjustment per room-night or seat. The catalog applies that adjustment to each effective dated unit and excludes options outside the supported price range. Packages share the existing room-night or cabin inventory. The trip selection stores the optional `rateOption` ID and the server snapshots the revalidated package and amount using the current stay, cabin and party. Selections with no option ID use the base rate.
 
-The [trip API contract](../services/core/trips/openapi.yaml) captures owned drafts and their revisioned items. Offer selection and traveler-count changes recheck availability with the current catalog and save integer-IDR estimates from the server. Draft edits transact with the parent revision and preserve item snapshots for display. Future quotes will reprice the selected items. Drafts never create inventory holds.
+The [trip API contract](../services/core/trips/openapi.yaml) captures owned drafts and their revisioned items. Offer selection and traveler-count changes recheck availability with the current catalog and save integer-IDR estimates from the server. Draft edits transact with the parent revision and preserve item snapshots for display. Quotes reprice the selected items. Drafts never create inventory holds.
+
+The [checkout API contract](../services/core/commerce/openapi.yaml) binds the current trip revision, fictional traveler details, IDR line totals, terms and expiry in an immutable quote. Approval is customer-scoped and consumed once by a persisted idempotent booking request. A local hold locks the required inventory rows in a stable order. On verified capture the worker converts a valid hold to sold and confirms the booking in the same PostgreSQL transaction. Expired holds release once. A capture observed after expiry schedules an idempotent refund and leaves the booking expired.
 
 ### Example checkout
 ```json
@@ -201,9 +203,9 @@ Booking: DRAFT -> PENDING_RESERVATION -> HELD -> PAYMENT_PENDING -> CONFIRMING -
 1. Validate identity, immutable quote, approval, expiry, trip revision and idempotency. Persist booking and consume approval for that logical booking atomically.
 2. Revalidate offers and atomically hold all local inventory. If unavailable, fail without charging. Proposed hold TTL: 10 minutes, configurable.
 3. Persist payment operation intent and authorize simulated payment using stable provider idempotency key.
-4. Confirm held inventory while still valid; convert held to sold atomically. If authorization/confirmation fails, release holds and void authorization as applicable.
-5. Capture authorized payment with stable operation key. Mark booking confirmed only after verified capture and all items confirmed.
-6. Publish outbox event and generate simulated tickets/vouchers asynchronously.
+4. Queue capture after verified authorization. Keep the local hold active until capture evidence is available or the hold expires. Release holds and void authorization after a definitive failure.
+5. On verified capture, confirm the booking and convert the still-valid local hold to sold in one transaction. An expired hold stays released. Schedule a refund for any late capture.
+6. Publish outbox events and generate simulated vouchers in their respective roadmap tasks.
 
 ### Failure handling
 | Failure | Required response |
@@ -214,7 +216,7 @@ Booking: DRAFT -> PENDING_RESERVATION -> HELD -> PAYMENT_PENDING -> CONFIRMING -
 | Hold expires before confirmation | Do not confirm; void authorization or reconcile capture |
 | Confirmation fails | Compensate confirmed items and release remaining holds; void authorization |
 | Capture definitively fails | Cancel confirmed inventory and void authorization if possible |
-| Capture outcome unknown | Recovery pending; query provider; do not blindly capture again or release sold inventory |
+| Capture outcome unknown | Recovery pending. Observe the same durable simulator attempt. Release the hold on expiry and compensate if capture is later verified. |
 | Late capture after expiry | Reconcile and refund if no valid reservation; never resurrect expired booking |
 | Compensation fails | Durable retry, then manual reconciliation with audit trail |
 

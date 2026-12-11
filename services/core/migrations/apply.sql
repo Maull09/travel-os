@@ -10,3 +10,4 @@
 \ir 000010_property_facilities.sql
 \ir 000011_rate_inclusions.sql
 \ir 000012_rate_options.sql
+\ir 000013_commerce.sql

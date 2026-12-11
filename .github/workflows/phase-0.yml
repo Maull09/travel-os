@@ -29,5 +29,6 @@ jobs:
       - run: make test-integration
       - run: make dev smoke
       - run: make test-trip
+      - run: make test-commerce
       - if: always()
         run: make down

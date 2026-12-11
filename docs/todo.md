@@ -163,33 +163,42 @@ Each checkbox is an independent implementation task. Work on dependency-ready ta
 
 ## Phase 2: Transactional MVP
 
-- [ ] **TSK-032: Server pricing and immutable quote**
+- [x] **TSK-032: Server pricing and immutable quote**
   - Depends on: TSK-028, TSK-029, TSK-030, TSK-031.
   - Acceptance and verification: Integer IDR line totals, expiry and terms; reject tampering and incompatible dates.
-- [ ] **TSK-033: Approval contract**
+  - Verified: PostgreSQL checkout tests repriced a combined trip and rejected client totals, incompatible dates and changed prices. Reading an earlier quote preserved its digest and amount.
+- [x] **TSK-033: Approval contract**
   - Depends on: TSK-032.
   - Acceptance and verification: Bind actor/action/digest/expiry; material edit invalidates approval; replay rejected.
-- [ ] **TSK-034: Atomic flight hold**
+  - Verified: Rejected foreign access, incorrect digest, changed trip revision, expired approval and reuse under a new operation key.
+- [x] **TSK-034: Atomic flight hold**
   - Depends on: TSK-032, TSK-033.
   - Acceptance and verification: Concurrent last-seat test T01; no oversell.
-- [ ] **TSK-035: Atomic multi-night hotel and combined hold**
+  - Verified: T01 accounted for all 1,000 PostgreSQL attempts, with 100 successful seat holds and 900 capacity conflicts.
+- [x] **TSK-035: Atomic multi-night hotel and combined hold**
   - Depends on: TSK-034.
   - Acceptance and verification: T02; all-or-nothing across required inventory.
-- [ ] **TSK-036: Booking state machine and idempotency**
+  - Verified: T02 rolled back an earlier flight and room night when a later night sold out. Combined checkout converted all successful hold lines to sold.
+- [x] **TSK-036: Booking state machine and idempotency**
   - Depends on: TSK-034, TSK-035.
   - Acceptance and verification: T03/T04; same key same outcome, different payload conflict.
-- [ ] **TSK-037: Hold expiry worker and approval revalidation**
+  - Verified: Identical retries returned the original booking, altered inputs conflicted, and only one successful capture was recorded.
+- [x] **TSK-037: Hold expiry worker and approval revalidation**
   - Depends on: TSK-036.
   - Acceptance and verification: T05; release exactly once; expired hold never resurrects.
-- [ ] **TSK-038: Simulated authorize/capture adapter**
+  - Verified: T05 rejected an expired approved quote before creating a booking. Expired inventory was released and stayed released after settlement.
+- [x] **TSK-038: Simulated authorize/capture adapter**
   - Depends on: TSK-036, TSK-037.
   - Acceptance and verification: Persist intent; deterministic failure injection; no real card data.
-- [ ] **TSK-039: Unknown payment and webhook reconciliation**
+  - Verified: Persisted intents recovered through the simulator ledger. The PostgreSQL suite checked successful capture, decline, and timeout before effect.
+- [x] **TSK-039: Unknown payment and webhook reconciliation**
   - Depends on: TSK-038.
   - Acceptance and verification: T06/T07; late capture compensated; no duplicate charge.
-- [ ] **TSK-040: /trips/[id]/checkout quote review**
+  - Verified: T06 recovered capture after a timeout with one provider effect. T07 used a signed late webhook to refund an expired booking and rejected conflicting replay.
+- [x] **TSK-040: /trips/[id]/checkout quote review**
   - Depends on: TSK-038, TSK-039.
   - Acceptance and verification: Traveler fields, quote lines, terms, edit trip, refresh quote, countdown; expired quote disables approval.
+  - Verified: Browser requested a quote with fictional traveler details, checked the countdown and expiry, refreshed the quote and approved it at tested widths of 320, 768 and 1440 px.
 - [ ] **TSK-041: Checkout submission and status handoff**
   - Depends on: TSK-040.
   - Acceptance and verification: Explicit consent, stable operation key, double click disabled, timeout looks up status.

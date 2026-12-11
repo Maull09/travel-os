@@ -42,6 +42,9 @@ services:
     environment:
       <<: *client-env
       WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:3000}
+      COMMERCE_QUOTE_TTL: ${COMMERCE_QUOTE_TTL:-5m}
+      COMMERCE_HOLD_TTL: ${COMMERCE_HOLD_TTL:-10m}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -56,6 +59,20 @@ services:
       API_URL: http://api:8080
     ports:
       - "127.0.0.1:3000:3000"
+
+  commerce-test:
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: services/core/Dockerfile
+      target: source
+    environment:
+      <<: *client-env
+      TRAVELOS_COMMERCE_TEST_DB: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["go", "test", "./commerce", "-run", "TestPostgres", "-count=1", "-v"]
 
 volumes:
   postgres-data:

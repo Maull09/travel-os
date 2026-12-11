@@ -1,0 +1,409 @@
+package commerce
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"travelos/core/identity"
+	"travelos/core/trips"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func disposableDB(t *testing.T) *sql.DB {
+	t.Helper()
+	if os.Getenv("TRAVELOS_COMMERCE_TEST_DB") != "1" {
+		t.Skip("set TRAVELOS_COMMERCE_TEST_DB=1 with a migrated disposable PostgreSQL database")
+	}
+	db, err := sql.Open("pgx", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(20)
+	if err := db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+type catalogFixture struct {
+	flight, hotel, room string
+	start               time.Time
+}
+
+func setupCatalog(t *testing.T, db *sql.DB) catalogFixture {
+	t.Helper()
+	var f catalogFixture
+	var airline, hotel string
+	sqlScan(t, db, `INSERT INTO public.partners(name,kind) VALUES('Checkout Test Airline','airline') RETURNING id`, &airline)
+	sqlScan(t, db, `INSERT INTO public.partners(name,kind) VALUES('Checkout Test Hotel','hotel') RETURNING id`, &hotel)
+	sqlScan(t, db, `INSERT INTO public.catalog_offers(partner_id,kind,state) VALUES($1,'airline','published') RETURNING id`, &f.flight, airline)
+	sqlScan(t, db, `INSERT INTO public.catalog_offers(partner_id,kind,state) VALUES($1,'hotel','published') RETURNING id`, &f.hotel, hotel)
+	t.Cleanup(func() {
+		sqlExec(t, db, `UPDATE public.catalog_offers SET state='archived' WHERE id IN ($1,$2)`, f.flight, f.hotel)
+	})
+	sqlExec(t, db, `INSERT INTO public.airports VALUES ('XQA','Checkout Origin','Asia/Jakarta'),('XQB','Checkout Destination','Asia/Makassar')
+		ON CONFLICT DO NOTHING`)
+	sqlScan(t, db, `SELECT ((now() AT TIME ZONE 'Asia/Makassar')::date+5)::date`, &f.start)
+	sqlExec(t, db, `INSERT INTO public.flight_instances(id,flight_number,origin,destination,departure_at,arrival_at)
+		VALUES($1,'QA021','XQA','XQB',($2::date+time '09:00') AT TIME ZONE 'Asia/Jakarta',
+		($2::date+time '12:00') AT TIME ZONE 'Asia/Makassar')`, f.flight, f.start)
+	sqlExec(t, db, `INSERT INTO public.flight_inventory(flight_instance_id,cabin,price_idr,capacity) VALUES ($1,'economy',350000,100)`, f.flight)
+	sqlExec(t, db, `INSERT INTO public.properties(id,name,destination,address,timezone)
+		VALUES($1,'Checkout Test Stay','XQB','Test address','Asia/Makassar')`, f.hotel)
+	sqlScan(t, db, `INSERT INTO public.room_types(property_id,name,occupancy) VALUES($1,'Queen',2) RETURNING id`, &f.room, f.hotel)
+	sqlExec(t, db, `INSERT INTO public.rate_plans(room_type_id,price_idr,terms) VALUES ($1,170000,'Cancel up to one day before arrival.')`, f.room)
+	sqlExec(t, db, `INSERT INTO public.room_night_inventory(room_type_id,stay_date,capacity)
+		SELECT $1,$2::date+offsets.day,1 FROM generate_series(-1,2) AS offsets(day)`, f.room, f.start)
+	return f
+}
+
+func sqlScan(t *testing.T, db *sql.DB, query string, target any, args ...any) {
+	t.Helper()
+	if err := db.QueryRow(query, args...).Scan(target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sqlExec(t *testing.T, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPostgresHolds(t *testing.T) {
+	db := disposableDB(t)
+	f := setupCatalog(t, db)
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
+	defer cancel()
+	flight := resource{"airline", f.flight, "economy", 1}
+	hold := func(resources []resource) error {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := acquire(ctx, tx, resources); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	results := make(chan error, 1000)
+	var workers sync.WaitGroup
+	for range cap(results) {
+		workers.Go(func() { results <- hold([]resource{flight}) })
+	}
+	workers.Wait()
+	close(results)
+	var winners, shortages, unexpected int
+	for err := range results {
+		switch {
+		case err == nil:
+			winners++
+		case errors.Is(err, conflict("offer_unavailable")):
+			shortages++
+		default:
+			unexpected++
+			if unexpected == 1 {
+				t.Log(err)
+			}
+		}
+	}
+	var held int
+	sqlScan(t, db, `SELECT held FROM public.flight_inventory WHERE flight_instance_id=$1`, &held, f.flight)
+	if winners != 100 || shortages != 900 || unexpected != 0 || held != 100 {
+		t.Fatalf("T01: winners=%d shortages=%d unexpected=%d held=%d", winners, shortages, unexpected, held)
+	}
+	sqlExec(t, db, `UPDATE public.flight_inventory SET held=0 WHERE flight_instance_id=$1`, f.flight)
+	sqlExec(t, db, `UPDATE public.room_night_inventory SET sold=1 WHERE room_type_id=$1 AND stay_date=$2::date+1`, f.room, f.start)
+	firstNight := resource{"hotel", f.room, f.start.Format(localDate), 1}
+	secondNight := resource{"hotel", f.room, f.start.AddDate(0, 0, 1).Format(localDate), 1}
+	if err := hold([]resource{flight, firstNight, secondNight}); !errors.Is(err, conflict("offer_unavailable")) {
+		t.Fatalf("T02: got %v", err)
+	}
+	var allHeld int
+	sqlScan(t, db, `SELECT (SELECT held FROM public.flight_inventory WHERE flight_instance_id=$1)
+		+(SELECT sum(held) FROM public.room_night_inventory WHERE room_type_id=$2)`, &allHeld, f.flight, f.room)
+	if allHeld != 0 {
+		t.Fatalf("T02: partially held %d units", allHeld)
+	}
+}
+
+func TestPostgresCheckout(t *testing.T) {
+	db := disposableDB(t)
+	f := setupCatalog(t, db)
+	const origin = "http://checkout.example.test"
+	const secret = "synthetic-checkout-signature-for-tests"
+	mux := http.NewServeMux()
+	identity.RegisterRoutes(mux, db, origin)
+	trips.RegisterRoutes(mux, db, origin)
+	service := RegisterRoutes(mux, db, Config{Origin: origin, WebhookSecret: secret, QuoteTTL: 12 * time.Second, HoldTTL: 6 * time.Second})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		service.Run(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+
+	call := func(method, path string, input any, cookie *http.Cookie, headers map[string]string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		var raw []byte
+		if input != nil {
+			var err error
+			raw, err = json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("%s %s got %d want %d: %s", method, path, res.Code, status, res.Body.String())
+		}
+		return res
+	}
+	login := func() *http.Cookie {
+		t.Helper()
+		var id string
+		sqlScan(t, db, `SELECT gen_random_uuid()::text`, &id)
+		email := id + "@example.test"
+		const password = "synthetic booking password only"
+		call("POST", "/auth/register", map[string]string{"email": email, "password": password, "displayName": "Checkout Traveler"}, nil, nil, 204)
+		res := call("POST", "/auth/login", map[string]string{"email": email, "password": password}, nil, nil, 204)
+		return res.Result().Cookies()[0]
+	}
+	owner, foreign := login(), login()
+	selection := map[string]any{"offer": f.flight, "cabin": "economy"}
+	createTrip := func() string {
+		t.Helper()
+		res := call("POST", "/trips", map[string]any{"title": "Checkout test", "travelers": 1, "selection": selection}, owner, nil, 201)
+		return responseValue[struct{ ID string }](t, res).ID
+	}
+	party := []traveler{{"Fictional", "Traveler"}}
+	payload := func(revision int) map[string]any {
+		return map[string]any{"revision": revision, "travelers": party, "contactEmail": "traveler@example.test"}
+	}
+	quoteTrip := func(id string) quote {
+		t.Helper()
+		return responseValue[quote](t, call("POST", "/trips/"+id+"/quotes", payload(1), owner, nil, 201))
+	}
+	approveQuote := func(q quote) approval {
+		t.Helper()
+		return responseValue[approval](t, call("POST", "/quotes/"+q.ID+"/approvals",
+			map[string]any{"consent": true, "digest": q.Digest}, owner, nil, 201))
+	}
+
+	id := createTrip()
+	bad := payload(1)
+	bad["totalIDR"] = 1
+	call("POST", "/trips/"+id+"/quotes", bad, owner, nil, 400)
+	bad = payload(1)
+	bad["contactEmail"] = "traveler@invalid.test"
+	call("POST", "/trips/"+id+"/quotes", bad, owner, nil, 422)
+	q := quoteTrip(id)
+	if q.Total != 350000 || q.Currency != "IDR" || len(q.Lines) != 1 || len(q.Digest) != 64 {
+		t.Fatalf("invalid quote total or review: %+v", q)
+	}
+	call("GET", "/quotes/"+q.ID, nil, foreign, nil, 404)
+	call("POST", "/quotes/"+q.ID+"/approvals", map[string]any{"consent": true, "digest": fmt.Sprintf("%064d", 0)}, owner, nil, 409)
+	approved := approveQuote(q)
+	call("POST", "/quotes/"+q.ID+"/approvals", map[string]any{"consent": true, "digest": q.Digest}, owner, nil, 409)
+
+	stale := quoteTrip(createTrip())
+	staleApproval := approveQuote(stale)
+	call("PATCH", "/trips/"+stale.TripID, map[string]any{"revision": 1, "title": "Changed checkout trip"}, owner, nil, 200)
+	call("POST", "/bookings", bookingInput{stale.ID, staleApproval.ID, ""}, owner, map[string]string{"Idempotency-Key": "stale-revision"}, 409)
+	repriced := quoteTrip(createTrip())
+	repricedApproval := approveQuote(repriced)
+	sqlExec(t, db, `UPDATE public.flight_inventory SET price_idr=360000 WHERE flight_instance_id=$1`, f.flight)
+	call("POST", "/bookings", bookingInput{repriced.ID, repricedApproval.ID, ""}, owner, map[string]string{"Idempotency-Key": "stale-price"}, 409)
+	originalQuote := responseValue[quote](t, call("GET", "/quotes/"+repriced.ID, nil, owner, nil, 200))
+	if originalQuote.Total != repriced.Total || originalQuote.Digest != repriced.Digest {
+		t.Fatal("repricing changed the immutable quote")
+	}
+	sqlExec(t, db, `UPDATE public.flight_inventory SET price_idr=350000 WHERE flight_instance_id=$1`, f.flight)
+
+	incompatible := createTrip()
+	stay := map[string]any{"offer": f.hotel, "room": f.room, "rooms": 1,
+		"checkIn": f.start.AddDate(0, 0, -1).Format(localDate), "checkOut": f.start.AddDate(0, 0, 1).Format(localDate)}
+	call("POST", "/trips/"+incompatible+"/items", map[string]any{"revision": 1, "selection": stay}, owner, nil, 200)
+	call("POST", "/trips/"+incompatible+"/quotes", payload(2), owner, nil, 422)
+
+	combined := createTrip()
+	stay["checkIn"] = f.start.Format(localDate)
+	stay["checkOut"] = f.start.AddDate(0, 0, 2).Format(localDate)
+	call("POST", "/trips/"+combined+"/items", map[string]any{"revision": 1, "selection": stay}, owner, nil, 200)
+	combinedQuote := responseValue[quote](t, call("POST", "/trips/"+combined+"/quotes", payload(2), owner, nil, 201))
+	if combinedQuote.Total != 690000 || len(combinedQuote.Lines) != 2 {
+		t.Fatalf("combined immutable quote did not include both room nights: %+v", combinedQuote)
+	}
+	combinedApproval := approveQuote(combinedQuote)
+	combinedBooking := responseValue[booking](t, call("POST", "/bookings", bookingInput{combinedQuote.ID, combinedApproval.ID, "success"},
+		owner, map[string]string{"Idempotency-Key": "combined-hold-and-capture"}, 202))
+
+	input := bookingInput{q.ID, approved.ID, "timeout_after_effect"}
+	key := map[string]string{"Idempotency-Key": "checkout-capture-once"}
+	b := responseValue[booking](t, call("POST", "/bookings", input, owner, key, 202))
+	retry := responseValue[booking](t, call("POST", "/bookings", input, owner, key, 200))
+	if b.ID != retry.ID {
+		t.Fatal("idempotency returned another booking")
+	}
+	call("GET", "/bookings/"+b.ID, nil, foreign, nil, 404)
+	call("POST", "/bookings", input, foreign, key, 404)
+	call("POST", "/bookings", bookingInput{q.ID, approved.ID, "decline"}, owner, key, 409)
+	call("POST", "/bookings", input, owner, map[string]string{"Idempotency-Key": "repeat-approval"}, 409)
+
+	startScenario := func(scenario string) booking {
+		q := quoteTrip(createTrip())
+		a := approveQuote(q)
+		return responseValue[booking](t, call("POST", "/bookings", bookingInput{q.ID, a.ID, scenario}, owner,
+			map[string]string{"Idempotency-Key": "scenario-" + scenario}, 202))
+	}
+	late := startScenario("late_capture")
+	declined := startScenario("decline")
+	beforeEffect := startScenario("timeout_before_effect")
+	poll := func(id, state, payment string) booking {
+		t.Helper()
+		deadline := time.Now().Add(13 * time.Second)
+		for {
+			b := responseValue[booking](t, call("GET", "/bookings/"+id, nil, owner, nil, 200))
+			if b.State == state && b.Payment == payment {
+				return b
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("booking %s wanted %s/%s, got %+v", id, state, payment, b)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	poll(b.ID, "recovery_pending", "capture:unknown")
+	poll(late.ID, "recovery_pending", "capture:unknown")
+	var attempt string
+	sqlScan(t, db, `SELECT id FROM public.payment_attempts WHERE booking_id=$1 AND operation='capture'`, &attempt, late.ID)
+	sqlExec(t, db, `UPDATE public.payment_attempts SET next_check_at=clock_timestamp()+interval '1 hour' WHERE id=$1`, attempt)
+	poll(b.ID, "confirmed", "capture:succeeded")
+	poll(combinedBooking.ID, "confirmed", "capture:succeeded")
+	poll(declined.ID, "failed", "authorize:failed")
+	poll(beforeEffect.ID, "failed", "authorize:failed")
+	poll(late.ID, "expired", "capture:unknown")
+	var visible time.Time
+	sqlScan(t, db, `SELECT observable_at FROM public.simulator_effects WHERE attempt_id=$1`, &visible, attempt)
+	time.Sleep(time.Until(visible) + 100*time.Millisecond)
+	var event string
+	sqlScan(t, db, `SELECT gen_random_uuid()::text`, &event)
+	notice := map[string]string{"event_id": event, "attempt_id": attempt}
+	call("POST", "/webhooks/payment", notice, nil, nil, 401)
+	call("POST", "/webhooks/payment", notice, nil, signedHeaders(secret, notice), 204)
+	call("POST", "/webhooks/payment", notice, nil, signedHeaders(secret, notice), 204)
+	terminal := poll(late.ID, "expired", "refund:succeeded")
+	if terminal.HoldState != "released" {
+		t.Fatal("late capture resurrected the hold")
+	}
+
+	var count int
+	sqlScan(t, db, `SELECT count(*) FROM public.simulator_effects e JOIN public.payment_attempts p ON p.id=e.attempt_id
+		WHERE p.booking_id=$1 AND p.operation='capture' AND e.succeeded`, &count, b.ID)
+	if count != 1 {
+		t.Fatalf("T06: recorded %d successful captures", count)
+	}
+	sqlScan(t, db, `SELECT count(*) FROM public.payment_attempts WHERE booking_id=$1 AND operation='refund' AND amount_idr=350000`, &count, late.ID)
+	if count != 1 {
+		t.Fatalf("T07: recorded %d compensating refunds", count)
+	}
+	sqlScan(t, db, `SELECT held*100+sold FROM public.flight_inventory WHERE flight_instance_id=$1`, &count, f.flight)
+	if count != 2 {
+		t.Fatalf("expected two sold seats and no stranded holds, encoded counts=%d", count)
+	}
+	sqlScan(t, db, `SELECT sum(held*100+sold) FROM public.room_night_inventory WHERE room_type_id=$1`, &count, f.room)
+	if count != 2 {
+		t.Fatalf("expected two sold room nights and no stranded holds, encoded counts=%d", count)
+	}
+
+	var otherAttempt string
+	sqlScan(t, db, `SELECT id FROM public.payment_attempts WHERE booking_id=$1 AND operation='refund'`, &otherAttempt, late.ID)
+	notice["attempt_id"] = otherAttempt
+	call("POST", "/webhooks/payment", notice, nil, signedHeaders(secret, notice), 409)
+
+	// Use a fresh short quote to exercise the expiry path without changing the
+	// immutable snapshot or relying on a manually edited database row.
+	service.QuoteTTL = 2 * time.Second
+	expiring := quoteTrip(createTrip())
+	shortApproval := approveQuote(expiring)
+	time.Sleep(time.Until(expiring.Expires) + 100*time.Millisecond)
+	call("POST", "/bookings", bookingInput{expiring.ID, shortApproval.ID, ""}, owner,
+		map[string]string{"Idempotency-Key": "expired-approved-quote"}, 409)
+	call("POST", "/quotes/"+expiring.ID+"/approvals", map[string]any{"consent": true, "digest": expiring.Digest}, owner, nil, 409)
+	sqlScan(t, db, `SELECT count(*) FROM public.bookings WHERE quote_id=$1`, &count, expiring.ID)
+	if count != 0 {
+		t.Fatal("T05: expired quote created a booking")
+	}
+}
+
+func responseValue[T any](t *testing.T, res *httptest.ResponseRecorder) T {
+	t.Helper()
+	var value T
+	if err := json.Unmarshal(res.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func signedHeaders(secret string, payload map[string]string) map[string]string {
+	raw, _ := json.Marshal(payload)
+	stamp := strconv.FormatInt(time.Now().Unix(), 10)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(stamp + "."))
+	mac.Write(raw)
+	return map[string]string{"X-Payment-Timestamp": stamp, "X-Payment-Signature": hex.EncodeToString(mac.Sum(nil))}
+}
+
+func TestWebhookSignature(t *testing.T) {
+	const secret = "synthetic-test-signing-secret"
+	payload := map[string]string{"event_id": "test-event", "attempt_id": "test-attempt"}
+	headers := signedHeaders(secret, payload)
+	raw, _ := json.Marshal(payload)
+	stamp, signature := headers["X-Payment-Timestamp"], headers["X-Payment-Signature"]
+	now := time.Now()
+	if !validSignature(secret, stamp, signature, raw, now) {
+		t.Fatal("the original signed body must verify")
+	}
+	for _, changed := range []struct {
+		secret string
+		raw    []byte
+		now    time.Time
+	}{
+		{"different", raw, now},
+		{secret, []byte(`{"event_id":"changed"}`), now},
+		{secret, raw, now.Add(6 * time.Minute)},
+	} {
+		if validSignature(changed.secret, stamp, signature, changed.raw, changed.now) {
+			t.Fatal("an altered or expired event verified")
+		}
+	}
+}

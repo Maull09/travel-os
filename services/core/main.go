@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"travelos/core/catalog"
+	"travelos/core/commerce"
 	"travelos/core/identity"
 	"travelos/core/trips"
 
@@ -43,11 +44,26 @@ func run() error {
 		parsedOrigin.Hostname() == "" || parsedOrigin.Scheme+"://"+parsedOrigin.Host != origin {
 		return errors.New("WEB_ORIGIN must be an HTTP(S) origin without a path")
 	}
+	quoteTTL, err := commerceTTL("COMMERCE_QUOTE_TTL", 5*time.Minute)
+	if err != nil {
+		return err
+	}
+	holdTTL, err := commerceTTL("COMMERCE_HOLD_TTL", 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	webhookSecret := os.Getenv("PAYMENT_WEBHOOK_SECRET")
+	if webhookSecret != "" && len(webhookSecret) < 32 {
+		return errors.New("PAYMENT_WEBHOOK_SECRET must contain at least 32 bytes")
+	}
 	router := http.NewServeMux()
 	router.Handle("/health/", healthHandler(func(ctx context.Context) error { return checkSchema(ctx, db) }))
 	identity.RegisterRoutes(router, db, origin)
 	catalog.RegisterRoutes(router, db, origin)
 	trips.RegisterRoutes(router, db, origin)
+	checkout := commerce.RegisterRoutes(router, db, commerce.Config{
+		Origin: origin, WebhookSecret: webhookSecret, QuoteTTL: quoteTTL, HoldTTL: holdTTL,
+	})
 
 	server := &http.Server{
 		Addr:              ":8080",
@@ -59,6 +75,15 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		checkout.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-workerDone
+	}()
 
 	serverError := make(chan error, 1)
 	go func() {
@@ -76,9 +101,21 @@ func run() error {
 	}
 }
 
+func commerceTTL(name string, defaultTTL time.Duration) (time.Duration, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return defaultTTL, nil
+	}
+	ttl, err := time.ParseDuration(value)
+	if err != nil || ttl < 2*time.Second || ttl > 30*time.Minute {
+		return 0, errors.New(name + " must be a duration between 2s and 30m")
+	}
+	return ttl, nil
+}
+
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var migrated bool
-	err := db.QueryRowContext(ctx, "SELECT count(*) = 6 FROM public.schema_migrations WHERE version BETWEEN 1 AND 6").Scan(&migrated)
+	err := db.QueryRowContext(ctx, "SELECT count(*) = 13 FROM public.schema_migrations WHERE version BETWEEN 1 AND 13").Scan(&migrated)
 	if err != nil {
 		return err
 	}
