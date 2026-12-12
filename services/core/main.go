@@ -115,7 +115,7 @@ func commerceTTL(name string, defaultTTL time.Duration) (time.Duration, error) {
 
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var migrated bool
-	err := db.QueryRowContext(ctx, "SELECT count(*) = 13 FROM public.schema_migrations WHERE version BETWEEN 1 AND 13").Scan(&migrated)
+	err := db.QueryRowContext(ctx, "SELECT count(*) = 15 FROM public.schema_migrations WHERE version BETWEEN 1 AND 15").Scan(&migrated)
 	if err != nil {
 		return err
 	}

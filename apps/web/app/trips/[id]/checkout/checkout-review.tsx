@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { displayDate, money } from "../../../marketplace";
 import { mutate, MutationError, mutationError } from "../../../mutation";
 
@@ -56,7 +57,11 @@ export function CheckoutReview({ tripId, revision, partySize }: { tripId: string
   const [now, setNow] = useState(0);
   const [pending, setPending] = useState<"quote" | "approval" | null>(null);
   const [consent, setConsent] = useState(false);
-  const [approved, setApproved] = useState(false);
+  const [approval, setApproval] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const submitting = useRef(false);
+  const router = useRouter();
+  const operationSlot = `travelos-booking-${tripId}`;
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (!quote) return;
@@ -70,7 +75,7 @@ export function CheckoutReview({ tripId, revision, partySize }: { tripId: string
   function invalidate() {
     setQuote(undefined);
     setConsent(false);
-    setApproved(false);
+    setApproval(undefined);
     setMessage("");
   }
 
@@ -97,16 +102,63 @@ export function CheckoutReview({ tripId, revision, partySize }: { tripId: string
 
   async function approve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!quote || !consent || Date.now() >= Date.parse(quote.expiresAt) || pending || approved) return;
+    if (!quote || !consent || Date.now() >= Date.parse(quote.expiresAt) || submitting.current) return;
+    submitting.current = true;
     setMessage("");
     setPending("approval");
+    const key = `checkout-${quote.id}`;
     try {
-      await mutate(`/quotes/${quote.id}/approvals`, "POST", { digest: quote.digest, consent });
-      setApproved(true);
+      const approved = approval ?? (await mutate<{ id: string }>(`/quotes/${quote.id}/approvals`, "POST", { digest: quote.digest, consent })).id;
+      setApproval(approved);
+      sessionStorage.setItem(operationSlot, key);
+      try {
+        const response = await fetch("/api/v1/bookings", {
+          method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+          body: JSON.stringify({ quote_id: quote.id, approval_id: approved }),
+          signal: AbortSignal.timeout(6500),
+        });
+        if (!response.ok) {
+          const result = await response.json();
+          throw new MutationError(response.status, result.code);
+        }
+        const booked: { id: string } = await response.json();
+        sessionStorage.removeItem(operationSlot);
+        router.replace(`/bookings/${booked.id}`);
+      } catch (error) {
+        if (error instanceof MutationError && error.status < 500) {
+          sessionStorage.removeItem(operationSlot);
+          throw error;
+        }
+        await lookupBooking();
+      }
     } catch (error) {
       setMessage(checkoutError(error));
     } finally {
       setPending(null);
+      submitting.current = false;
+    }
+  }
+
+  async function lookupBooking() {
+    const key = sessionStorage.getItem(operationSlot);
+    if (!key) {
+      setMessage("There is no previous checkout request for this trip.");
+      return;
+    }
+    setChecking(true);
+    try {
+      const response = await fetch("/api/v1/bookings/operation", { headers: { "Idempotency-Key": key }, signal: AbortSignal.timeout(4000) });
+      if (response.ok) {
+        const result: { id: string } = await response.json();
+        sessionStorage.removeItem(operationSlot);
+        router.replace(`/bookings/${result.id}`);
+        return;
+      }
+      setMessage("Booking status is still unavailable. Check the same request again.");
+    } catch {
+      setMessage("Booking status is still unavailable. Check the same request again.");
+    } finally {
+      setChecking(false);
     }
   }
 
@@ -139,17 +191,19 @@ export function CheckoutReview({ tripId, revision, partySize }: { tripId: string
         <div className="checkout-amount"><span>Total</span><strong>{money.format(quote.totalIDR)}</strong></div>
         {seconds > 0 ? <p className="detail-note">Expires in <time role="timer" aria-live="off">{countdown}</time></p> :
           <p className="form-error" role="status">This quote expired. Refresh it to review the latest total.</p>}
-        {approved && seconds > 0 ? <p className="checkout-approved" role="status">Quote approved.</p> :
           <form onSubmit={approve} className="checkout-approval">
             <label><input type="checkbox" checked={consent} disabled={!seconds || Boolean(pending)} onChange={event => setConsent(event.target.checked)} />
               I approve the displayed total and terms.</label>
             <button className="market-button" disabled={!seconds || !consent || Boolean(pending)}>
-              {pending === "approval" ? "Approving…" : "Approve quote"}
+              {pending === "approval" ? "Submitting…" : "Approve and book"}
             </button>
-          </form>}
+          </form>
         {seconds === 0 && <button className="market-button secondary-button" form="checkout-travelers" disabled={Boolean(pending)}>Refresh quote</button>}
       </> : <p className="detail-note">Enter traveler details to see current prices and terms.</p>}
       {message && <p role="alert" className="form-error">{message}</p>}
+      <button type="button" className="market-button secondary-button" onClick={lookupBooking} disabled={checking || Boolean(pending)}>
+        {checking ? "Checking booking status…" : "Check previous booking request"}
+      </button>
     </aside>
   </div>;
 }

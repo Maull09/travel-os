@@ -554,6 +554,11 @@ button:disabled {
 .checkout-layout h2 { font-family: var(--heading-font); color: var(--primary); }
 .checkout-total .market-button { inline-size: 100%; }
 .checkout-total > .market-button { margin-block-start: 0.65rem; }
+.checkout-total > section { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.checkout-total > section .market-button + .market-button { margin-block-start: 0.5rem; }
+.operation-list { list-style: none; display: grid; gap: 0.75rem; padding: 0; }
+.operation-list .detail-panel, .detail-panel code, .booking-reference { overflow-wrap: anywhere; }
+.operation-confirm { align-items: center; display: flex; gap: 0.5rem; }
 .checkout-travelers.search-form { margin: 0.85rem 0 0; padding: 0; border: 0; background: transparent; }
 .checkout-travelers fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .checkout-travelers .checkout-person { margin-block-end: 1rem; }

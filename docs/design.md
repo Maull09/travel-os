@@ -217,7 +217,7 @@ Label the facilities inside each room card as **Room amenities**. In **Hotel fac
 
 ### Checkout /trips/[id]/checkout
 
-**Section order.** Checkout heading → fictional traveler and contact fields → itinerary quote with quantities and cancellation terms → total, expiry, and approval. Use two columns on wide screens and one on phones. Show the exact IDR total and an Edit trip link. In TSK-040 the final action approves the quote for booking. TSK-041 connects the checkout submission and status handoff.
+**Section order.** Checkout heading → fictional traveler and contact fields → itinerary quote with quantities and cancellation terms → total, expiry, and approval. Use two columns on wide screens and one on phones. Show the exact IDR total and an Edit trip link. Explicit consent enables booking submission. Keep the operation key on retries and look up its status if the response is lost.
 
 **Actions and states.** Edit trip, review terms, refresh quote, approve and view booking status. Name the action and displayed total at approval. For expiry use “This quote expired. Refresh it to review the latest total.” When an amount or item changes, show what changed and request fresh approval. Use a stable checkout operation key for submissions and retries of that operation. While processing show “Checking your booking status” and look up the existing booking after a timeout. Collect only fictional traveler and contact data and keep private inputs out of the URL.
 
@@ -234,6 +234,8 @@ Label the facilities inside each room card as **Room amenities**. In **Hotel fac
 **Buttons and actions:** Refresh status; Download voucher when generated; Review cancellation; Confirm cancellation with refund amount; Back to bookings.
 
 **Validation and states:** Poll pending states with bounded backoff; stop on terminal state; no voucher before confirmed and captured; unknown refund shown pending; no cancellation button when ineligible.
+
+In Phase 2, the cancellation review covers the whole booking when every selected fare and room night permits an automatic full refund. The quote expires at the earliest applicable policy cutoff or after five minutes. The booking stays pending until the simulator verifies the refund and the service releases inventory.
 
 ### AI planner /planner
 **Layout and components:** Conversation list if persistence implemented, chat, structured preference summary, tool progress, proposal cards and editable trip preview.

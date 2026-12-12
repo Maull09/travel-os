@@ -199,66 +199,69 @@ Each checkbox is an independent implementation task. Work on dependency-ready ta
   - Depends on: TSK-038, TSK-039.
   - Acceptance and verification: Traveler fields, quote lines, terms, edit trip, refresh quote, countdown; expired quote disables approval.
   - Verified: Browser requested a quote with fictional traveler details, checked the countdown and expiry, refreshed the quote and approved it at tested widths of 320, 768 and 1440 px.
-- [ ] **TSK-041: Checkout submission and status handoff**
+- [x] **TSK-041: Checkout submission and status handoff**
   - Depends on: TSK-040.
   - Acceptance and verification: Explicit consent, stable operation key, double click disabled, timeout looks up status.
-- [ ] **TSK-042: /bookings**
+- [x] **TSK-042: /bookings**
   - Depends on: TSK-041.
   - Acceptance and verification: All/upcoming/past/cancelled filters, load more, view, start trip; pending/recovery visible.
-- [ ] **TSK-043: /bookings/[id]**
+- [x] **TSK-043: /bookings/[id]**
   - Depends on: TSK-042.
   - Acceptance and verification: Reference, payment/hold status, timeline, refresh and bounded polling; terminal polling stops.
-- [ ] **TSK-044: Voucher generation/download**
+- [x] **TSK-044: Voucher generation/download**
   - Depends on: TSK-043.
   - Acceptance and verification: Only confirmed inventory plus captured payment; owner check; simulated voucher.
-- [ ] **TSK-045: Cancellation eligibility, refund quote and workflow**
+- [x] **TSK-045: Cancellation eligibility, refund quote and workflow**
   - Depends on: TSK-040, TSK-041, TSK-042, TSK-043, TSK-044.
   - Acceptance and verification: Policy and explicit approval; refund <= capture; T15 retry safety.
-- [ ] **TSK-046: Booking detail cancellation UI**
+- [x] **TSK-046: Booking detail cancellation UI**
   - Depends on: TSK-045.
   - Acceptance and verification: Review refund, confirm, pending/unknown refund, ineligible action hidden; no false success.
-- [ ] **TSK-047: Partner fulfillment read API**
+- [x] **TSK-047: Partner fulfillment read API**
   - Depends on: TSK-045.
   - Acceptance and verification: Only own items and minimum traveler data; no payment data.
-- [ ] **TSK-048: /partner/reservations**
+- [x] **TSK-048: /partner/reservations**
   - Depends on: TSK-047.
   - Acceptance and verification: Filter, open detail, refresh; own items only; enable partner overview link.
-- [ ] **TSK-049: /partner/reservations/[id]**
+- [x] **TSK-049: /partner/reservations/[id]**
   - Depends on: TSK-048.
   - Acceptance and verification: Read-only fulfillment detail, refresh/back; no cancellation/payment controls.
-- [ ] **TSK-050: Scoped admin read and reconciliation APIs**
+- [x] **TSK-050: Scoped admin read and reconciliation APIs**
   - Depends on: TSK-045.
   - Acceptance and verification: Mask PII; audited eligible retry with reason and stable key; no force-confirm.
-- [ ] **TSK-051: /admin/bookings**
+- [x] **TSK-051: /admin/bookings**
   - Depends on: TSK-050.
   - Acceptance and verification: Reference/status/date filters, open detail; pagination and authorization.
-- [ ] **TSK-052: /admin/bookings/[id]**
+- [x] **TSK-052: /admin/bookings/[id]**
   - Depends on: TSK-051.
   - Acceptance and verification: State history, holds, attempts, request IDs, refresh, linked case; no direct state edit.
-- [ ] **TSK-053: /admin/reconciliation**
+- [x] **TSK-053: /admin/reconciliation**
   - Depends on: TSK-050.
   - Acceptance and verification: Queue age/reason/status/attempts, filter and inspect; actual records only.
-- [ ] **TSK-054: /admin/reconciliation/[id]**
+- [x] **TSK-054: /admin/reconciliation/[id]**
   - Depends on: TSK-053.
   - Acceptance and verification: Provider evidence, refresh, eligible retry confirmation/reason; pending disabled and audit verified.
-- [ ] **TSK-055: /admin/audit**
+- [x] **TSK-055: /admin/audit**
   - Depends on: TSK-050.
   - Acceptance and verification: Paginated actor/action/resource/outcome, filter, details, copy request ID; redact secrets; read-only.
-- [ ] **TSK-056: /admin/incidents**
+- [x] **TSK-056: /admin/incidents**
   - Depends on: TSK-054.
   - Acceptance and verification: Group by reason/age, filter, refresh, linked case; unresolved remains visible.
-- [ ] **TSK-057: /admin**
+- [x] **TSK-057: /admin**
   - Depends on: TSK-052, TSK-054, TSK-055, TSK-056.
   - Acceptance and verification: Actual pending/recovery/unknown counts and links to all operations pages.
-- [ ] **TSK-058: Manual customer E2E journey**
+- [x] **TSK-058: Manual customer E2E journey**
   - Depends on: TSK-045, TSK-046, TSK-047, TSK-048, TSK-049, TSK-050, TSK-051, TSK-052, TSK-053, TSK-054, TSK-055, TSK-056, TSK-057.
   - Acceptance and verification: Guest search through sign-in, trip, checkout, voucher, cancellation; failure and refresh paths.
-- [ ] **TSK-059: Partner and admin E2E journeys**
+  - Verified in Chromium with seeded offers. The browser recovered the booking after the submit response was dropped, downloaded the voucher, and showed cancellation after refresh.
+- [x] **TSK-059: Partner and admin E2E journeys**
   - Depends on: TSK-045, TSK-046, TSK-047, TSK-048, TSK-049, TSK-050, TSK-051, TSK-052, TSK-053, TSK-054, TSK-055, TSK-056, TSK-057.
   - Acceptance and verification: Publish, capacity/rate edit, fulfillment, reconciliation and cross-tenant denial.
-- [ ] **TSK-060: MVP regression, accessibility and security gate**
+  - The catalog and trip integration suites verified publishing and capacity/rate changes. Chromium verified partner fulfillment and admin navigation. PostgreSQL integration tests verified denied access, delayed evidence, and audited retry replay.
+- [x] **TSK-060: MVP regression, accessibility and security gate**
   - Depends on: TSK-058, TSK-059.
   - Acceptance and verification: T01â€“T07/T10/T15; keyboard, mobile, error/empty/loading states; report actual results.
+  - PostgreSQL regression cases T01 through T07, T10 and T15 passed. Chromium verified keyboard activation and focus, 390px layouts, and loading, error recovery and empty states. Go tests and vet, web lint, type checking and the production build passed. The production npm dependency audit reported zero vulnerabilities.
 
 ## Phase 3: Distributed workflows
 

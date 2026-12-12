@@ -35,8 +35,14 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, config Config) *Service {
 	mux.HandleFunc("GET /api/v1/quotes/{id}", s.customer(s.getQuote))
 	mux.HandleFunc("POST /api/v1/quotes/{id}/approvals", s.customer(s.approve))
 	mux.HandleFunc("POST /api/v1/bookings", s.customer(s.checkout))
+	mux.HandleFunc("GET /api/v1/bookings", s.customer(s.listBookings))
+	mux.HandleFunc("GET /api/v1/bookings/operation", s.customer(s.getBookingOperation))
 	mux.HandleFunc("GET /api/v1/bookings/{id}", s.customer(s.getBooking))
+	mux.HandleFunc("GET /api/v1/bookings/{id}/voucher", s.customer(s.voucher))
+	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellation-quote", s.customer(s.cancellationQuote))
+	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellations", s.customer(s.cancelBooking))
 	mux.HandleFunc("POST /api/v1/webhooks/payment", s.webhook)
+	s.registerOperations(mux)
 	return s
 }
 
@@ -51,8 +57,13 @@ func conflict(code string) error { return problem{409, code} }
 func invalid(code string) error  { return problem{422, code} }
 
 type operation func(*http.Request, *sql.Tx, string) (int, any, error)
+type actorScope func(*sql.Tx, *http.Request) (string, int, error)
 
 func (s *Service) customer(handle operation) http.HandlerFunc {
+	return s.scoped(handle, identity.CustomerID)
+}
+
+func (s *Service) scoped(handle operation, scope actorScope) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Header.Get("Origin") != s.Origin {
 			write(w, 403, map[string]string{"code": "invalid_origin"})
@@ -64,7 +75,7 @@ func (s *Service) customer(handle operation) http.HandlerFunc {
 			return
 		}
 		defer tx.Rollback()
-		owner, status, err := identity.CustomerID(tx, r)
+		owner, status, err := scope(tx, r)
 		if err != nil {
 			fail(w, err)
 			return
@@ -87,6 +98,13 @@ func (s *Service) customer(handle operation) http.HandlerFunc {
 		}
 		if err != nil {
 			fail(w, err)
+			return
+		}
+		if voucher, ok := data.(voucherFile); ok {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="travelos-voucher.txt"`)
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write([]byte(voucher))
 			return
 		}
 		write(w, status, data)

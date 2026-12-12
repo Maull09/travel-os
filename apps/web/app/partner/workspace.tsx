@@ -32,6 +32,7 @@ export function WorkspaceHeader({tenant,memberships,title}: {tenant:Partner;memb
       <Link href={workspaceLink("/partner/catalog",tenant)}>Manage catalog</Link>
       <Link href={workspaceLink("/partner/availability",tenant)}>Open calendar</Link>
       <Link href={workspaceLink("/partner/rates",tenant)}>Manage rates</Link>
+      <Link href={workspaceLink("/partner/reservations",tenant)}>Reservations</Link>
     </nav>
     {memberships.length>1 && <form className="workspace-filter" action="/partner">
       <label>Partner workspace<select name="tenant" defaultValue={tenant.id}>

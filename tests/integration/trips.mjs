@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {setTimeout} from "node:timers/promises";
 
-const base="http://127.0.0.1:3000";
+const base=process.env.TRAVELOS_TEST_ORIGIN ?? "http://127.0.0.1:3000";
 const adminPartner="11111111-1111-4111-8111-111111111111";
 const hotelPartner="22222222-2222-4222-8222-222222222222";
 const password="synthetic travel account password";
