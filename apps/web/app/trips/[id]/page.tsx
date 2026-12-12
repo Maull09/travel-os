@@ -58,7 +58,8 @@ export default async function TripPage({params}:PageProps<"/trips/[id]">){
         {missingStay&&<p role="alert">A hotel check-in starts before your flight arrives at its destination.</p>}
         {!!trip.items.length&&!conflict&&!overlappingStays&&!missingStay&&<p>No timeline conflicts detected.</p>}
         <p>Prices are estimates saved with the draft. Inventory remains available to other travelers.</p>
-        <button disabled>Review checkout</button><p>Checkout will be available in the next phase.</p>
+        {trip.items.length>0&&!conflict&&!overlappingStays&&!missingStay&&
+          <Link className="market-button" href={`/trips/${trip.id}/checkout`}>Review checkout</Link>}
       </aside>
     </div>
   </main>;

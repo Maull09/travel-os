@@ -1,4 +1,4 @@
-.PHONY: dev migrate seed test lint test-integration test-identity test-catalog test-trip build smoke down
+.PHONY: dev migrate seed test lint test-integration test-identity test-catalog test-trip test-commerce build smoke down
 
 dev:
 	docker compose up --build -d
@@ -32,6 +32,9 @@ test-trip: test-catalog
 	node tests/integration/trips.mjs prepare
 	docker compose run --rm migrate -f /workspace/tests/integration/partner-trip-fixtures.sql
 	node tests/integration/trips.mjs
+
+test-commerce:
+	docker compose run --rm --build commerce-test
 
 build:
 	cd services/core && go build -o ../../.cache/build/ ./...

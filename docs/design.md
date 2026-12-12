@@ -216,11 +216,10 @@ Label the facilities inside each room card as **Room amenities**. In **Hotel fac
 **Validation and states:** Every material edit increments revision and invalidates quote/approval; stale revision offers reload, not silent overwrite; incomplete draft can save but not checkout.
 
 ### Checkout /trips/[id]/checkout
-**Layout and components:** Traveler details, immutable quote line items, currency, expiry countdown, cancellation terms, demo payment method and explicit consent.
 
-**Buttons and actions:** Edit trip; Refresh quote; Review terms; Approve and book; View booking status.
+**Section order.** Checkout heading → fictional traveler and contact fields → itinerary quote with quantities and cancellation terms → total, expiry, and approval. Use two columns on wide screens and one on phones. Show the exact IDR total and an Edit trip link. In TSK-040 the final action approves the quote for booking. TSK-041 connects the checkout submission and status handoff.
 
-**Validation and states:** Validate required fictional traveler fields and policy acknowledgment; expired quote disables approval; approval and checkout use stable operation key; timeout routes to status lookup, not fresh charge.
+**Actions and states.** Edit trip, review terms, refresh quote, approve and view booking status. Name the action and displayed total at approval. For expiry use “This quote expired. Refresh it to review the latest total.” When an amount or item changes, show what changed and request fresh approval. Use a stable checkout operation key for submissions and retries of that operation. While processing show “Checking your booking status” and look up the existing booking after a timeout. Collect only fictional traveler and contact data and keep private inputs out of the URL.
 
 ### Bookings /bookings
 **Layout and components:** Tabs All, Upcoming, Past, Cancelled; status, dates, reference, amount; cursor pagination.

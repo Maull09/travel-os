@@ -1,0 +1,205 @@
+openapi: 3.1.0
+info: {title: TravelOS checkout API, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /trips/{id}/quotes:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      summary: Create an immutable quote for an owned trip revision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, travelers, contactEmail]
+              properties:
+                revision: {type: integer, minimum: 1}
+                contactEmail: {type: string, format: email, description: Fictional mailbox at example.test}
+                travelers:
+                  type: array
+                  minItems: 1
+                  maxItems: 9
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [firstName, lastName]
+                    properties:
+                      firstName: {type: string, minLength: 1, maxLength: 70}
+                      lastName: {type: string, minLength: 1, maxLength: 70}
+      responses:
+        '201':
+          description: Immutable quote
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Quote'}
+        '409': {description: Trip revision changed or an item became unavailable}
+        '422': {description: Invalid traveler details or incompatible itinerary}
+  /quotes/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      summary: Read the owned quote snapshot
+      responses:
+        '200':
+          description: Quote review
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Quote'}
+        '404': {description: Missing or foreign quote}
+  /quotes/{id}/approvals:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      summary: Bind explicit checkout consent to the owned quote and digest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [digest, consent]
+              properties:
+                digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+                consent: {const: true}
+      responses:
+        '201':
+          description: Single-use approval
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Approval'}
+        '409': {description: Expired, stale or already approved quote}
+  /bookings:
+    post:
+      summary: Reserve inventory and start simulated payment
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [quote_id, approval_id]
+              properties:
+                quote_id: {type: string, format: uuid}
+                approval_id: {type: string, format: uuid}
+                payment_scenario: {enum: [success, decline, timeout_before_effect, timeout_after_effect, late_capture]}
+      responses:
+        '200':
+          description: Existing booking for an identical operation key
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+        '202':
+          description: Booking with a held reservation and status URL
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+        '409': {description: Reused key with different parameters, stale or used approval, stale quote or unavailable stock}
+  /bookings/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      summary: Read the owned booking and simulated payment state
+      responses:
+        '200':
+          description: Booking state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Booking'}
+        '404': {description: Missing or foreign booking}
+  /webhooks/payment:
+    post:
+      security: []
+      summary: Reconcile a signed notification against persisted simulator facts
+      parameters:
+        - {name: X-Payment-Timestamp, in: header, required: true, schema: {type: string}}
+        - {name: X-Payment-Signature, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [event_id, attempt_id]
+              properties:
+                event_id: {type: string, format: uuid}
+                attempt_id: {type: string, format: uuid}
+      responses:
+        '204': {description: Reconciled or already processed}
+        '401': {description: Invalid signature or timestamp}
+        '409': {description: Conflicting event or simulator outcome pending}
+components:
+  parameters:
+    ID: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: travelos_session}
+  schemas:
+    Approval:
+      type: object
+      required: [id, expiresAt]
+      properties:
+        id: {type: string, format: uuid}
+        expiresAt: {type: string, format: date-time}
+    Quote:
+      type: object
+      required: [id, tripId, tripRevision, currency, totalIDR, lines, expiresAt, digest, travelers, contactEmail]
+      properties:
+        id: {type: string, format: uuid}
+        tripId: {type: string, format: uuid}
+        tripRevision: {type: integer, minimum: 1}
+        currency: {const: IDR}
+        totalIDR: {type: integer, minimum: 1}
+        lines:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/QuoteLine'}
+        expiresAt: {type: string, format: date-time}
+        digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        travelers:
+          type: array
+          items:
+            type: object
+            required: [firstName, lastName]
+            properties:
+              firstName: {type: string}
+              lastName: {type: string}
+        contactEmail: {type: string, format: email}
+    QuoteLine:
+      type: object
+      required: [itemId, kind, name, selection, starts, ends, quantity, unit, totalIDR, terms]
+      properties:
+        itemId: {type: string, format: uuid}
+        kind: {enum: [airline, hotel]}
+        name: {type: string}
+        selection: {$ref: '../trips/openapi.yaml#/components/schemas/Selection'}
+        starts: {type: string, format: date}
+        ends: {type: string, format: date}
+        quantity: {type: integer, minimum: 1}
+        unit: {enum: [seat, room]}
+        totalIDR: {type: integer, minimum: 1}
+        terms: {type: string}
+        nights:
+          type: array
+          items:
+            type: object
+            required: [date, nightlyIDR, terms]
+            properties:
+              date: {type: string, format: date}
+              nightlyIDR: {type: integer, minimum: 1}
+              terms: {type: string}
+    Booking:
+      type: object
+      required: [id, quoteId, status, holdStatus, holdExpiresAt, totalIDR, paymentStatus, statusUrl]
+      properties:
+        id: {type: string, format: uuid}
+        quoteId: {type: string, format: uuid}
+        status: {enum: [held, payment_pending, recovery_pending, confirmed, failed, expired]}
+        holdStatus: {enum: [active, released, sold]}
+        holdExpiresAt: {type: string, format: date-time}
+        totalIDR: {type: integer, minimum: 1}
+        paymentStatus: {type: string, description: Operation and state separated by a colon}
+        statusUrl: {type: string}

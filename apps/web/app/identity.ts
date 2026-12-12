@@ -37,7 +37,7 @@ export function safeWorkspace(value: string | string[] | undefined) {
   const allowed = ["/", "/account", "/partner", "/admin", "/flights", "/hotels", "/trips"];
   const offer = /^\/offers\/[a-f0-9-]{36}$/i.test(route.pathname);
   const partner = /^\/partner\/(?:catalog(?:\/(?:new|[a-f0-9-]{36}))?|availability|rates)$/i.test(route.pathname);
-  const trip = /^\/trips\/[a-f0-9-]{36}$/i.test(route.pathname);
+  const trip = /^\/trips\/[a-f0-9-]{36}(?:\/checkout)?$/i.test(route.pathname);
   return (allowed.includes(route.pathname) || offer || partner || trip) && route.origin === "http://travelos.invalid"
     ? route.pathname + route.search
     : "/account";

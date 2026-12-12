@@ -12,12 +12,12 @@ type TripItem = {id:string;starts:string;ends:string;amountIDR:number;selection:
 );
 export type Trip = TripSummary & {items:TripItem[]};
 
-export async function tripData<T>(path:string){
-  const profile=await requireProfile(path);
+export async function tripData<T>(path:string, returnTo=path){
+  const profile=await requireProfile(returnTo);
   if(!profile.customer)notFound();
   const response=await identityRequest(path);
   if(!response || response.status===404)notFound();
-  if(response.status===401){await requireProfile(path);notFound();}
+  if(response.status===401){await requireProfile(returnTo);notFound();}
   if(!response.ok)throw Error("Trip service unavailable");
   return await response.json() as T;
 }

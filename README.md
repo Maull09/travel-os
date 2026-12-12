@@ -1,5 +1,5 @@
 # TravelOS
-AI-native travel booking and distributed reservation platform. The local sandbox supports flight and hotel search, customer trip drafts, and operator-assigned workspaces for catalog, inventory and rate management.
+AI-native travel booking and distributed reservation platform. The local sandbox supports flight and hotel search, customer trip drafts, checkout quote review and approval, and operator-assigned workspaces for catalog, inventory and rate management.
 
 Start with [agent instructions](AGENTS.md). Read the five specifications below before implementation.
 
@@ -19,6 +19,8 @@ Customer accounts are self-service. In the local sandbox, an operator provisions
 
 Run `make seed` after startup to populate simulated offers about 60 days ahead and open the marketplace home page. Use `make seed SEED_DATE=YYYY-MM-DD` to reproduce dataset v1 for a specific starting date. Repeating the same date leaves existing offers and inventory intact.
 
+Add a flight or stay to a trip and open **Review checkout**. Use fictional names and an `@example.test` contact address. Checkout review saves explicit approval in TSK-040. The booking API runs persisted simulated payments and recovery in the Go service. Set a private `PAYMENT_WEBHOOK_SECRET` of 32 bytes or more to enable signed notifications. The worker also reconciles by polling the simulator ledger.
+
 ## Verify
 
 Install the Node.js version from `.node-version` and the Go version from `services/core/go.mod` for host-side checks. Run `npm ci --prefix apps/web` first.
@@ -33,6 +35,7 @@ Install the Node.js version from `.node-version` and the Go version from `servic
 | `make test-identity` | Check registration, sessions, workspace guards and tenant isolation on a running disposable Compose stack |
 | `make test-catalog` | Seed a disposable running stack and verify partner mutations, public search, prices and availability |
 | `make test-trip` | Run the catalog checks, then verify tenant capacity and rates, trip revisions, and offer-to-draft integration on a disposable stack |
+| `make test-commerce` | Verify PostgreSQL holds, quote and approval validation, booking idempotency and payment recovery on a disposable stack |
 | `make smoke` | Check the running web, API liveness and database readiness |
 
 The Makefile wraps the same commands used by the Phase 0 GitHub Actions workflow. On PowerShell without Make, run the commands in [Makefile](Makefile) individually.
