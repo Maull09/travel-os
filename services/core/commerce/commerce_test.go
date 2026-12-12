@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -148,6 +149,9 @@ func TestPostgresHolds(t *testing.T) {
 func TestPostgresCheckout(t *testing.T) {
 	db := disposableDB(t)
 	f := setupCatalog(t, db)
+	sqlExec(t, db, `UPDATE public.flight_inventory SET fare_conditions='Cancel for a full refund up to 24 hours before departure. Changes are permitted up to that cutoff, subject to availability and any fare difference.' WHERE flight_instance_id=$1`, f.flight)
+	sqlExec(t, db, `UPDATE public.properties SET check_in_time='14:00' WHERE id=$1`, f.hotel)
+	sqlExec(t, db, `UPDATE public.rate_plans SET terms=$2 WHERE room_type_id=$1`, f.room, refundableHotel)
 	const origin = "http://checkout.example.test"
 	const secret = "synthetic-checkout-signature-for-tests"
 	mux := http.NewServeMux()
@@ -199,6 +203,15 @@ func TestPostgresCheckout(t *testing.T) {
 		return res.Result().Cookies()[0]
 	}
 	owner, foreign := login(), login()
+	partnerUser, admin := login(), login()
+	userID := func(cookie *http.Cookie) string {
+		return responseValue[struct{ ID string }](t, call("GET", "/account", nil, cookie, nil, 200)).ID
+	}
+	var airlineTenant, hotelTenant string
+	sqlScan(t, db, `SELECT partner_id FROM public.catalog_offers WHERE id=$1`, &airlineTenant, f.flight)
+	sqlScan(t, db, `SELECT partner_id FROM public.catalog_offers WHERE id=$1`, &hotelTenant, f.hotel)
+	sqlExec(t, db, `INSERT INTO public.memberships(user_id,partner_id) VALUES($1,$2)`, userID(partnerUser), airlineTenant)
+	sqlExec(t, db, `UPDATE public.users SET is_admin=true WHERE id=$1`, userID(admin))
 	selection := map[string]any{"offer": f.flight, "cabin": "economy"}
 	createTrip := func() string {
 		t.Helper()
@@ -275,6 +288,11 @@ func TestPostgresCheckout(t *testing.T) {
 		t.Fatal("idempotency returned another booking")
 	}
 	call("GET", "/bookings/"+b.ID, nil, foreign, nil, 404)
+	call("GET", "/bookings/"+b.ID+"/voucher", nil, owner, nil, 409)
+	call("GET", "/bookings/operation", nil, foreign, key, 404)
+	if got := responseValue[booking](t, call("GET", "/bookings/operation", nil, owner, key, 200)); got.ID != b.ID {
+		t.Fatal("lookup returned the wrong booking")
+	}
 	call("POST", "/bookings", input, foreign, key, 404)
 	call("POST", "/bookings", bookingInput{q.ID, approved.ID, "decline"}, owner, key, 409)
 	call("POST", "/bookings", input, owner, map[string]string{"Idempotency-Key": "repeat-approval"}, 409)
@@ -307,6 +325,22 @@ func TestPostgresCheckout(t *testing.T) {
 	var attempt string
 	sqlScan(t, db, `SELECT id FROM public.payment_attempts WHERE booking_id=$1 AND operation='capture'`, &attempt, late.ID)
 	sqlExec(t, db, `UPDATE public.payment_attempts SET next_check_at=clock_timestamp()+interval '1 hour' WHERE id=$1`, attempt)
+	call("GET", "/admin/bookings", nil, owner, nil, 403)
+	call("GET", "/admin/", nil, nil, nil, 401)
+	call("GET", "/admin/", nil, admin, nil, 200)
+	call("GET", "/admin/bookings?reference="+late.ID, nil, admin, nil, 200)
+	call("GET", "/admin/bookings/"+late.ID, nil, admin, nil, 200)
+	call("GET", "/admin/reconciliation?status=unknown", nil, admin, nil, 200)
+	call("GET", "/admin/incidents?reason=provider_unknown", nil, admin, nil, 200)
+	casePath := "/admin/reconciliation/" + attempt
+	call("GET", casePath, nil, admin, nil, 200)
+	retryInput := map[string]string{"reason": "Verify delayed simulator evidence"}
+	pendingKey := map[string]string{"Idempotency-Key": "audit-pending-001"}
+	call("POST", casePath+"/retry", retryInput, owner, pendingKey, 403)
+	rejected := responseValue[map[string]string](t, call("POST", casePath+"/retry", retryInput, admin, pendingKey, 409))
+	if rejected["outcome"] != "ineligible" || rejected["requestId"] == "" {
+		t.Fatal("pending retry was not audited")
+	}
 	poll(b.ID, "confirmed", "capture:succeeded")
 	poll(combinedBooking.ID, "confirmed", "capture:succeeded")
 	poll(declined.ID, "failed", "authorize:failed")
@@ -315,6 +349,16 @@ func TestPostgresCheckout(t *testing.T) {
 	var visible time.Time
 	sqlScan(t, db, `SELECT observable_at FROM public.simulator_effects WHERE attempt_id=$1`, &visible, attempt)
 	time.Sleep(time.Until(visible) + 100*time.Millisecond)
+	eligibleKey := map[string]string{"Idempotency-Key": "audit-schedule-001"}
+	firstRetry := responseValue[map[string]string](t, call("POST", casePath+"/retry", retryInput, admin, eligibleKey, 202))
+	secondRetry := responseValue[map[string]string](t, call("POST", casePath+"/retry", retryInput, admin, eligibleKey, 202))
+	if firstRetry["requestId"] == "" || firstRetry["requestId"] != secondRetry["requestId"] {
+		t.Fatal("admin retry changed its request ID")
+	}
+	call("POST", casePath+"/retry", map[string]string{"reason": "Changed reason"}, admin, eligibleKey, 409)
+	if res := call("GET", "/admin/audit?outcome=scheduled", nil, admin, nil, 200); !strings.Contains(res.Body.String(), firstRetry["requestId"]) {
+		t.Fatal("audit did not contain scheduled retry")
+	}
 	var event string
 	sqlScan(t, db, `SELECT gen_random_uuid()::text`, &event)
 	notice := map[string]string{"event_id": event, "attempt_id": attempt}
@@ -343,6 +387,49 @@ func TestPostgresCheckout(t *testing.T) {
 	sqlScan(t, db, `SELECT sum(held*100+sold) FROM public.room_night_inventory WHERE room_type_id=$1`, &count, f.room)
 	if count != 2 {
 		t.Fatalf("expected two sold room nights and no stranded holds, encoded counts=%d", count)
+	}
+	bookingPath := "/bookings/" + combinedBooking.ID
+	upcoming := call("GET", "/bookings?filter=upcoming", nil, owner, nil, 200)
+	if !strings.Contains(upcoming.Body.String(), combinedBooking.ID) {
+		t.Fatal("upcoming booking is missing")
+	}
+	detail := responseValue[bookingDetail](t, call("GET", bookingPath, nil, owner, nil, 200))
+	if len(detail.Events) < 2 || !detail.Eligible {
+		t.Fatalf("confirmed booking missing history or cancellation eligibility: %+v", detail)
+	}
+	call("GET", bookingPath+"/voucher", nil, foreign, nil, 404)
+	if voucher := call("GET", bookingPath+"/voucher", nil, owner, nil, 200); !strings.Contains(voucher.Body.String(), combinedBooking.ID) || voucher.Header().Get("Content-Disposition") == "" {
+		t.Fatal("missing downloadable voucher")
+	}
+	airlinePath := "/partners/" + airlineTenant + "/reservations"
+	call("GET", airlinePath, nil, partnerUser, nil, 200)
+	fulfillment := call("GET", airlinePath+"/"+combinedBooking.ID, nil, partnerUser, nil, 200).Body.String()
+	for _, private := range []string{"Checkout Test Stay", "contactEmail", "payment", "350000"} {
+		if strings.Contains(fulfillment, private) {
+			t.Fatalf("partner view leaked %s", private)
+		}
+	}
+	call("GET", "/partners/"+hotelTenant+"/reservations/"+combinedBooking.ID, nil, partnerUser, nil, 404)
+	call("POST", "/bookings/"+declined.ID+"/cancellation-quote", struct{}{}, owner, nil, 409)
+	call("POST", bookingPath+"/cancellation-quote", struct{}{}, foreign, nil, 404)
+	refund := responseValue[cancellation](t, call("POST", bookingPath+"/cancellation-quote", struct{}{}, owner, nil, 201))
+	if refund.Refund != combinedQuote.Total {
+		t.Fatal("refund differs from original capture")
+	}
+	call("POST", bookingPath+"/cancellations", map[string]any{"quoteId": refund.ID, "consent": false}, owner, nil, 422)
+	approvedRefund := map[string]any{"quoteId": refund.ID, "consent": true}
+	call("POST", bookingPath+"/cancellations", approvedRefund, owner, nil, 202)
+	call("POST", bookingPath+"/cancellations", approvedRefund, owner, nil, 200)
+	poll(combinedBooking.ID, "cancelled", "refund:succeeded")
+	call("POST", bookingPath+"/cancellations", approvedRefund, owner, nil, 200)
+	call("GET", bookingPath+"/voucher", nil, owner, nil, 409)
+	sqlScan(t, db, `SELECT count(*) FROM public.payment_attempts WHERE booking_id=$1 AND operation='refund' AND amount_idr=$2`, &count, combinedBooking.ID, combinedQuote.Total)
+	if count != 1 {
+		t.Fatalf("T15: expected one full refund, got %d", count)
+	}
+	sqlScan(t, db, `SELECT sum(held+sold) FROM public.room_night_inventory WHERE room_type_id=$1`, &count, f.room)
+	if count != 0 {
+		t.Fatal("T15: cancellation did not release both room nights")
 	}
 
 	var otherAttempt string

@@ -71,6 +71,13 @@ paths:
               schema: {$ref: '#/components/schemas/Approval'}
         '409': {description: Expired, stale or already approved quote}
   /bookings:
+    get:
+      summary: List bookings owned by the current customer
+      parameters:
+        - {name: filter, in: query, schema: {enum: [all, upcoming, past, cancelled]}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 10000}}
+      responses:
+        '200': {description: Booking summaries and next offset}
     post:
       summary: Reserve inventory and start simulated payment
       parameters:
@@ -99,17 +106,135 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Booking'}
         '409': {description: Reused key with different parameters, stale or used approval, stale quote or unavailable stock}
+  /bookings/operation:
+    get:
+      summary: Recover the owned booking for a prior checkout request
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
+      responses:
+        '200': {description: Booking for that operation}
+        '404': {description: Operation unavailable for this customer}
   /bookings/{id}:
     parameters: [{$ref: '#/components/parameters/ID'}]
     get:
       summary: Read the owned booking and simulated payment state
       responses:
         '200':
-          description: Booking state
+          description: Booking state, itinerary, state history and cancellation eligibility
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Booking'}
+              schema: {$ref: '#/components/schemas/BookingDetail'}
         '404': {description: Missing or foreign booking}
+  /bookings/{id}/voucher:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      summary: Download the owned simulated voucher
+      responses:
+        '200': {description: Text voucher attachment}
+        '404': {description: Missing or foreign booking}
+        '409': {description: Voucher unavailable for the current status}
+  /bookings/{id}/cancellation-quote:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      summary: Review the available refund for the entire booking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '201': {description: Cancellation quote with id, refundIDR, expiresAt and policyCutoffAt}
+        '409': {description: The booking is ineligible}
+  /bookings/{id}/cancellations:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      summary: Approve the quoted cancellation and schedule the simulated refund
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quoteId, consent]
+              additionalProperties: false
+              properties:
+                quoteId: {type: string, format: uuid}
+                consent: {const: true}
+      responses:
+        '200': {description: Current status for a previously approved cancellation}
+        '202': {description: Refund workflow started}
+        '409': {description: Ineligible, expired or superseded quote}
+  /partners/{partner}/reservations:
+    parameters: [{$ref: '#/components/parameters/Partner'}]
+    get:
+      summary: List only the tenant's fulfillment lines
+      responses:
+        '200': {description: Paginated reservations}
+        '404': {description: Tenant missing or inaccessible}
+  /partners/{partner}/reservations/{id}:
+    parameters: [{$ref: '#/components/parameters/Partner'}, {$ref: '#/components/parameters/ID'}]
+    get:
+      summary: Read only the tenant's fulfillment details
+      responses:
+        '200': {description: Reservation with fulfillment data}
+        '404': {description: Inaccessible tenant or reservation}
+  /admin/:
+    get:
+      summary: Read operational counts
+      responses:
+        '200': {description: Pending bookings, recovery bookings and unknown payments}
+        '403': {description: Admin role required}
+  /admin/bookings:
+    get:
+      summary: List booking states with reference, status and UTC date filters
+      responses:
+        '200': {description: Paginated operational booking summaries}
+  /admin/bookings/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      summary: Inspect a booking's operational state history, hold and payment attempts
+      responses:
+        '200': {description: Booking operations detail}
+  /admin/reconciliation:
+    get:
+      summary: List open reconciliation attempts
+      responses:
+        '200': {description: Paginated queue}
+  /admin/reconciliation/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      summary: Inspect evidence availability and retry history for an attempt
+      responses:
+        '200': {description: Reconciliation case}
+  /admin/reconciliation/{id}/retry:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      summary: Schedule an evidence-based reconciliation retry for the existing attempt
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '202': {description: Retry scheduled with audit request ID}
+        '409': {description: Attempt is ineligible or operation key conflicts}
+  /admin/audit:
+    get:
+      summary: List reconciliation audit events
+      responses:
+        '200': {description: Paginated audit records}
+  /admin/incidents:
+    get:
+      summary: List unresolved attempts grouped by reason and age
+      responses:
+        '200': {description: Incident groups with links to cases}
   /webhooks/payment:
     post:
       security: []
@@ -135,6 +260,7 @@ paths:
 components:
   parameters:
     ID: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Partner: {name: partner, in: path, required: true, schema: {type: string, format: uuid}}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: travelos_session}
   schemas:
@@ -197,9 +323,26 @@ components:
       properties:
         id: {type: string, format: uuid}
         quoteId: {type: string, format: uuid}
-        status: {enum: [held, payment_pending, recovery_pending, confirmed, failed, expired]}
+        status: {enum: [held, payment_pending, recovery_pending, confirmed, failed, expired, cancel_pending, cancelled]}
         holdStatus: {enum: [active, released, sold]}
         holdExpiresAt: {type: string, format: date-time}
         totalIDR: {type: integer, minimum: 1}
         paymentStatus: {type: string, description: Operation and state separated by a colon}
         statusUrl: {type: string}
+    BookingDetail:
+      allOf:
+        - {$ref: '#/components/schemas/Booking'}
+        - type: object
+          required: [tripId, lines, timeline, cancellationEligible]
+          properties:
+            tripId: {type: string, format: uuid}
+            lines: {type: array, items: {$ref: '#/components/schemas/QuoteLine'}}
+            cancellationEligible: {type: boolean}
+            timeline:
+              type: array
+              items:
+                type: object
+                required: [status, at]
+                properties:
+                  status: {type: string}
+                  at: {type: string, format: date-time}

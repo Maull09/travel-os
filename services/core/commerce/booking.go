@@ -255,6 +255,6 @@ func (s *Service) checkout(r *http.Request, tx *sql.Tx, owner string) (int, any,
 }
 
 func (s *Service) getBooking(r *http.Request, tx *sql.Tx, owner string) (int, any, error) {
-	result, err := loadBooking(r.Context(), tx, owner, canonicalID(r.PathValue("id")))
+	result, err := readBookingDetail(r.Context(), tx, owner, canonicalID(r.PathValue("id")))
 	return 200, result, err
 }

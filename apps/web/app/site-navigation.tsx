@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const explore = [["/flights", "Flights"], ["/hotels", "Hotels"]];
-const account = [["/trips", "My trips"], ["/account", "Account"]];
+const account = [["/trips", "My trips"], ["/bookings", "Bookings"], ["/account", "Account"]];
 
 export function SiteNavigation() {
   const pathname = usePathname();

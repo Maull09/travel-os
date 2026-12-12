@@ -219,6 +219,10 @@ func reconcile(ctx context.Context, tx *sql.Tx, job paymentJob, notification boo
 			return queuePayment(ctx, tx, job.ID, "refund", job.Total)
 		}
 		return setBooking(ctx, tx, job.ID, "confirmed", "sold")
+	case "refund":
+		if succeeded && job.HoldState == "sold" {
+			return finishCancellation(ctx, tx, job.reservation)
+		}
 	}
 	return nil
 }
