@@ -30,5 +30,8 @@ jobs:
       - run: make dev smoke
       - run: make test-trip
       - run: make test-commerce
+      - run: make test-temporal
       - if: always()
-        run: make down
+        run: |
+          make down
+          docker compose -p travelos-temporal-test -f compose.yaml -f compose.temporal.yaml down

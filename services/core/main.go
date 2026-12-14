@@ -78,6 +78,12 @@ func run() error {
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
+		if temporalHost := os.Getenv("TEMPORAL_ADDRESS"); temporalHost != "" {
+			if err := checkout.RunTemporal(ctx, temporalHost); err != nil {
+				log.Print("commerce Temporal configuration invalid")
+			}
+			return
+		}
 		checkout.Run(ctx)
 	}()
 	defer func() {
@@ -115,7 +121,7 @@ func commerceTTL(name string, defaultTTL time.Duration) (time.Duration, error) {
 
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var migrated bool
-	err := db.QueryRowContext(ctx, "SELECT count(*) = 15 FROM public.schema_migrations WHERE version BETWEEN 1 AND 15").Scan(&migrated)
+	err := db.QueryRowContext(ctx, "SELECT count(*) = 16 FROM public.schema_migrations WHERE version BETWEEN 1 AND 16").Scan(&migrated)
 	if err != nil {
 		return err
 	}

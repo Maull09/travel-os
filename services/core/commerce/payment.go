@@ -78,7 +78,15 @@ func (s *Service) simulate(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if !job.pending() {
+	if job.AttemptState != "intent" {
+		return nil
+	}
+	var recorded bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM public.simulator_effects WHERE attempt_id=$1)`,
+		id).Scan(&recorded); err != nil {
+		return err
+	}
+	if recorded {
 		return nil
 	}
 	now, err := clock(ctx, tx)
@@ -231,6 +239,10 @@ func (s *Service) process(ctx context.Context, attempt string) error {
 	if err := s.simulate(ctx, attempt); err != nil {
 		return err
 	}
+	return s.reconcileAttempt(ctx, attempt)
+}
+
+func (s *Service) reconcileAttempt(ctx context.Context, attempt string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -270,7 +282,8 @@ func (s *Service) expireOne(ctx context.Context) (bool, error) {
 
 func (s *Service) dueAttempts(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id FROM public.payment_attempts
-		WHERE state IN ('intent','unknown') AND next_check_at<=clock_timestamp() ORDER BY next_check_at,id LIMIT 64`)
+		WHERE dispatch_ready AND state IN ('intent','unknown') AND next_check_at<=clock_timestamp()
+		ORDER BY next_check_at,id LIMIT 64`)
 	if err != nil {
 		return nil, err
 	}
@@ -287,6 +300,10 @@ func (s *Service) dueAttempts(ctx context.Context) ([]string, error) {
 }
 
 func (s *Service) Run(ctx context.Context) {
+	s.runLoop(ctx, s.processDuePayments)
+}
+
+func (s *Service) runLoop(ctx context.Context, process func(context.Context)) {
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -294,12 +311,14 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.work(ctx)
+			s.publishReadyEvents(ctx)
+			s.expireDueHolds(ctx)
+			process(ctx)
 		}
 	}
 }
 
-func (s *Service) work(ctx context.Context) {
+func (s *Service) expireDueHolds(ctx context.Context) {
 	for i := 0; i < 16 && ctx.Err() == nil; i++ {
 		task, cancel := context.WithTimeout(ctx, 2*time.Second)
 		expired, err := s.expireOne(task)
@@ -311,6 +330,9 @@ func (s *Service) work(ctx context.Context) {
 			break
 		}
 	}
+}
+
+func (s *Service) processDuePayments(ctx context.Context) {
 	query, stopQuery := context.WithTimeout(ctx, 2*time.Second)
 	attempts, err := s.dueAttempts(query)
 	stopQuery()

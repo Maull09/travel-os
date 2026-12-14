@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 	"travelos/core/trips"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/client"
 )
 
 func disposableDB(t *testing.T) *sql.DB {
@@ -157,11 +160,74 @@ func TestPostgresCheckout(t *testing.T) {
 	mux := http.NewServeMux()
 	identity.RegisterRoutes(mux, db, origin)
 	trips.RegisterRoutes(mux, db, origin)
-	service := RegisterRoutes(mux, db, Config{Origin: origin, WebhookSecret: secret, QuoteTTL: 12 * time.Second, HoldTTL: 6 * time.Second})
+	host := os.Getenv("TRAVELOS_TEMPORAL_TEST_HOST")
+	holdTTL := 6 * time.Second
+	if host != "" {
+		holdTTL = 20 * time.Second
+	}
+	service := RegisterRoutes(mux, db, Config{Origin: origin, WebhookSecret: secret, QuoteTTL: 12 * time.Second, HoldTTL: holdTTL})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	var interruptArmed atomic.Bool
+	var interrupted atomic.Bool
+	var activityRetried atomic.Bool
+	var temporalClient client.Client
+	if host != "" {
+		var err error
+		temporalClient, err = client.Dial(client.Options{HostPort: host})
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		defer temporalClient.Close()
+	}
 	go func() {
 		defer close(done)
+		if temporalClient != nil {
+			restart := make(chan struct{})
+			simulate := func(activityContext context.Context, attempt string) error {
+				if err := service.simulate(activityContext, attempt); err != nil {
+					return err
+				}
+				if !interruptArmed.Load() {
+					return nil
+				}
+				var committed bool
+				err := db.QueryRowContext(activityContext, `SELECT EXISTS(
+					SELECT 1 FROM public.simulator_effects e JOIN public.payment_attempts a ON a.id=e.attempt_id
+					JOIN public.bookings b ON b.id=a.booking_id
+					WHERE a.id=$1 AND a.operation='capture' AND b.scenario='success')`, attempt).Scan(&committed)
+				if err != nil {
+					return err
+				}
+				if committed && interrupted.CompareAndSwap(false, true) {
+					// Leave the activity open at Temporal after the simulator commits.
+					// The server must time it out and deliver the same attempt again.
+					close(restart)
+					return activity.ErrResultPending
+				}
+				if committed && activity.GetInfo(activityContext).Attempt > 1 {
+					activityRetried.Store(true)
+				}
+				return nil
+			}
+			firstWorker, stopFirstWorker := context.WithCancel(ctx)
+			firstDone := make(chan struct{})
+			go func() {
+				defer close(firstDone)
+				service.runTemporal(firstWorker, temporalClient, simulate)
+			}()
+			select {
+			case <-ctx.Done():
+			case <-restart:
+			}
+			stopFirstWorker()
+			<-firstDone
+			if ctx.Err() == nil {
+				service.runTemporal(ctx, temporalClient, simulate)
+			}
+			return
+		}
 		service.Run(ctx)
 	}()
 	defer func() { cancel(); <-done }()
@@ -309,6 +375,9 @@ func TestPostgresCheckout(t *testing.T) {
 	poll := func(id, state, payment string) booking {
 		t.Helper()
 		deadline := time.Now().Add(13 * time.Second)
+		if host != "" {
+			deadline = time.Now().Add(30 * time.Second)
+		}
 		for {
 			b := responseValue[booking](t, call("GET", "/bookings/"+id, nil, owner, nil, 200))
 			if b.State == state && b.Payment == payment {
@@ -437,6 +506,19 @@ func TestPostgresCheckout(t *testing.T) {
 	notice["attempt_id"] = otherAttempt
 	call("POST", "/webhooks/payment", notice, nil, signedHeaders(secret, notice), 409)
 
+	if host != "" {
+		// Keep the worker interruption independent of the transient status
+		// assertions for the other bookings.
+		interruptArmed.Store(true)
+		crashBooking := startScenario("success")
+		poll(crashBooking.ID, "confirmed", "capture:succeeded")
+		sqlScan(t, db, `SELECT count(*) FROM public.simulator_effects e JOIN public.payment_attempts p ON p.id=e.attempt_id
+			WHERE p.booking_id=$1 AND p.operation='capture' AND e.succeeded`, &count, crashBooking.ID)
+		if !interrupted.Load() || !activityRetried.Load() || count != 1 {
+			t.Fatalf("T08: interrupted=%t retried=%t successful capture effects=%d", interrupted.Load(), activityRetried.Load(), count)
+		}
+	}
+
 	// Use a fresh short quote to exercise the expiry path without changing the
 	// immutable snapshot or relying on a manually edited database row.
 	service.QuoteTTL = 2 * time.Second
@@ -450,6 +532,9 @@ func TestPostgresCheckout(t *testing.T) {
 	if count != 0 {
 		t.Fatal("T05: expired quote created a booking")
 	}
+	cancel()
+	<-done
+	verifyOutbox(t, db, service, b.ID, declined.ID)
 }
 
 func responseValue[T any](t *testing.T, res *httptest.ResponseRecorder) T {

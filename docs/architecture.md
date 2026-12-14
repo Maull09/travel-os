@@ -64,6 +64,7 @@ All entries are proposed baseline decisions for the starter project. Supersede r
 | 010 | Infrastructure added incrementally | Avoid operating unused components; document measurable purpose |
 | 011 | Go core, Python AI, TypeScript UI | Learning breadth; increased build and contract complexity |
 | 012 | Payment unknown state requires reconciliation | Avoid duplicate capture or premature inventory release |
+| 013 | Phase 3 keeps PostgreSQL dispatch and provides a Temporal runner | Exercise durable orchestration with shared business transactions. Defer a broker until independent consumer or lag requirements justify one. |
 
 ### ADR template
 ID, date, status, context, options, decision, consequences, validation, supersedes. Record unresolved issues as proposed, not accepted.
@@ -225,11 +226,15 @@ Cancellation: validate policy, calculate refund deterministically, require appro
 ### Distributed phase
 Use Temporal workflow per booking ID, activities idempotent, stable operation keys, bounded retry policies, explicit compensation. Workflow replay must remain deterministic; external I/O belongs in activities. Local database transactions remain the correctness mechanism. Test worker crash after provider effect but before activity completion.
 
+Phase 3 uses an opt-in Temporal runner with the same payment and inventory services as the local runner. PostgreSQL holds the authoritative payment intent and due time. The outbox consumer enables dispatch, and the Temporal runner starts or reuses a workflow for the booking. An activity selects the due attempt and invokes the simulator and evidence reconciliation in separate activities. Repeated activity delivery uses the existing attempt ID. Unknown attempts only reconcile persisted evidence. Hold expiry continues in PostgreSQL when Temporal is unavailable, and outstanding attempts remain discoverable for dispatch.
+
 ---
 
 ## Events and asynchronous processing
 
 MVP: PostgreSQL transactional outbox plus worker. Later: Kafka or Redpanda if independent consumers justify it. Write event and business change in the same transaction. Relay may publish twice; consumers deduplicate by event_id and consumer name in the same transaction as their side effect where possible.
+
+Booking, hold, and payment facts enter the outbox through database triggers. The relay claims due rows with row locks and commits the checkout inbox receipt and payment dispatch flag together. A rolled-back claim stays eligible for another worker. Unsupported events enter the dead-letter table immediately. Other consumer errors retry with bounded backoff up to five attempts. Inspect failures by event UUID in `outbox_dead_letters`. Event records contain booking and payment attempt references and omit traveler, contact, and payment payloads.
 
 ```json
 {"event_id":"uuid","type":"booking.confirmed","schema_version":1,"aggregate_id":"uuid","aggregate_version":5,"occurred_at":"2027-01-01T00:00:00Z","correlation_id":"uuid","payload":{"booking_id":"uuid"}}
