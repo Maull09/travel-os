@@ -265,21 +265,28 @@ Each checkbox is an independent implementation task. Work on dependency-ready ta
 
 ## Phase 3: Distributed workflows
 
-- [ ] **TSK-061: Transactional outbox schema and publisher**
+- [x] **TSK-061: Transactional outbox schema and publisher**
   - Depends on: TSK-058, TSK-059, TSK-060.
   - Acceptance and verification: Business write and event atomic; retry after crash.
-- [ ] **TSK-062: Deduplicated consumer and dead-letter handling**
+  - Verified on PostgreSQL. Rolling back a payment intent also rolls back its event, and a fresh relay can deliver an event after an interrupted consumer transaction.
+- [x] **TSK-062: Deduplicated consumer and dead-letter handling**
   - Depends on: TSK-061.
   - Acceptance and verification: T09; duplicate event has no duplicate effect.
-- [ ] **TSK-063: Temporal workflow and idempotent activities**
+  - T09 verified that redelivery retains one inbox receipt and leaves the consumer effect unchanged. An unsupported schema version produced a dead-letter record.
+- [x] **TSK-063: Temporal workflow and idempotent activities**
   - Depends on: TSK-061, TSK-062.
   - Acceptance and verification: Shared business services; T08 crash recovery.
-- [ ] **TSK-064: Timeout, compensation and reconciliation integration**
+  - T08 passed against a Temporal server and PostgreSQL. The test withheld completion after the simulator committed, replaced the worker, and verified redelivery with exactly one capture effect.
+- [x] **TSK-064: Timeout, compensation and reconciliation integration**
   - Depends on: TSK-063.
   - Acceptance and verification: Unknown outcomes recovered without blind retries.
+  - Both runners passed delayed capture, late capture after expiry, unknown-attempt evidence checks, and cancellation/refund replay.
 - [ ] **TSK-065: Optional broker experiment**
   - Depends on: TSK-063, TSK-064.
   - Acceptance and verification: Measured need, replay and lag evidence or documented deferral.
+  - Deferred. The checkout consumer and its durable work queue share PostgreSQL. Revisit a broker when an independent consumer needs replay or measured outbox lag exceeds the agreed workload target.
+
+Phase 3 security verification found five reachable advisories in the pinned Go 1.27.4 standard library after updating the new Temporal transport dependencies. The advisory database lists Go 1.27.5 as the fix.
 
 ## Phase 4: AI engineering
 
