@@ -101,7 +101,8 @@ func (s *Service) cancellationQuote(r *http.Request, tx *sql.Tx, owner string) (
 	q := cancellation{Refund: b.Total, Expires: expires, Cutoff: cutoff}
 	err = tx.QueryRowContext(ctx, `INSERT INTO public.booking_cancellations(booking_id,refund_idr,expires_at)
 		VALUES($1,$2,$3) ON CONFLICT(booking_id) DO UPDATE SET id=gen_random_uuid(),refund_idr=excluded.refund_idr,
-		expires_at=excluded.expires_at WHERE booking_cancellations.approved_at IS NULL RETURNING id`, b.ID, q.Refund, q.Expires).Scan(&q.ID)
+		expires_at=excluded.expires_at, delegated_id=NULL, delegated_key=NULL
+		WHERE booking_cancellations.approved_at IS NULL RETURNING id`, b.ID, q.Refund, q.Expires).Scan(&q.ID)
 	return 201, q, err
 }
 
@@ -121,11 +122,14 @@ func (s *Service) cancelBooking(r *http.Request, tx *sql.Tx, owner string) (int,
 	if err != nil {
 		return 0, nil, err
 	}
-	ctx := r.Context()
+	return applyCancellation(r.Context(), tx, owner, b, input.ID)
+}
+
+func applyCancellation(ctx context.Context, tx *sql.Tx, owner string, b bookingDetail, quoteID string) (int, any, error) {
 	var amount int64
 	var approved bool
 	var expires time.Time
-	err = tx.QueryRowContext(ctx, `SELECT refund_idr,approved_at IS NOT NULL,expires_at FROM public.booking_cancellations WHERE booking_id=$1 AND id=$2`, b.ID, input.ID).
+	err := tx.QueryRowContext(ctx, `SELECT refund_idr,approved_at IS NOT NULL,expires_at FROM public.booking_cancellations WHERE booking_id=$1 AND id=$2`, b.ID, quoteID).
 		Scan(&amount, &approved, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, conflict("cancellation_quote_changed")
@@ -151,7 +155,7 @@ func (s *Service) cancelBooking(r *http.Request, tx *sql.Tx, owner string) (int,
 	if amount > captured {
 		return 0, nil, conflict("cancellation_quote_changed")
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE public.booking_cancellations SET approved_at=clock_timestamp() WHERE id=$1`, input.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE public.booking_cancellations SET approved_at=clock_timestamp() WHERE id=$1`, quoteID); err != nil {
 		return 0, nil, err
 	}
 	if err = setBooking(ctx, tx, b.ID, "cancel_pending", "sold"); err != nil {

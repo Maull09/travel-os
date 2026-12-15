@@ -294,7 +294,31 @@ func (s *Service) createQuote(r *http.Request, tx *sql.Tx, owner string) (int, a
 			return 0, nil, invalid("invalid_travelers")
 		}
 	}
-	lines, total, err := priceTrip(ctx, tx, tripID, count)
+	pricing := snapshot{TripID: tripID, Revision: revision, Travelers: input.Travelers, ContactEmail: email}
+	return s.recordQuote(ctx, tx, owner, pricing, count)
+}
+
+func (s *Service) createQuotePreview(r *http.Request, tx *sql.Tx, owner string) (int, any, error) {
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := read(r, &input); err != nil {
+		return 0, nil, err
+	}
+	ctx := r.Context()
+	tripID := canonicalID(r.PathValue("id"))
+	revision, count, err := ownedTrip(ctx, tx, owner, tripID, false)
+	if err != nil {
+		return 0, nil, err
+	}
+	if revision != input.Revision {
+		return 0, nil, conflict("trip_conflict")
+	}
+	return s.recordQuote(ctx, tx, owner, snapshot{TripID: tripID, Revision: revision}, count)
+}
+
+func (s *Service) recordQuote(ctx context.Context, tx *sql.Tx, owner string, pricing snapshot, count int) (int, any, error) {
+	lines, total, err := priceTrip(ctx, tx, pricing.TripID, count)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -302,14 +326,19 @@ func (s *Service) createQuote(r *http.Request, tx *sql.Tx, owner string) (int, a
 	if err != nil {
 		return 0, nil, err
 	}
-	q := quote{snapshot: snapshot{tripID, revision, input.Travelers, email, now.Add(s.QuoteTTL), "IDR", total, lines}}
+	pricing.Expires, pricing.Currency, pricing.Total, pricing.Lines = now.Add(s.QuoteTTL), "IDR", total, lines
+	q := quote{snapshot: pricing}
 	raw, err := canonicalJSON(q.snapshot)
 	if err != nil {
 		return 0, nil, err
 	}
 	q.Digest = digest(raw)
 	err = tx.QueryRowContext(ctx, `INSERT INTO public.quotes(owner_id,trip_id,trip_revision,expires_at,digest,total_idr,snapshot)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, owner, tripID, revision, q.Expires, q.Digest, total, raw).Scan(&q.ID)
+		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, owner, q.TripID, q.Revision, q.Expires, q.Digest, total, raw).Scan(&q.ID)
+	if err == nil && q.ContactEmail == "" {
+		return 201, map[string]any{"id": q.ID, "tripId": q.TripID, "tripRevision": q.Revision, "expiresAt": q.Expires,
+			"currency": q.Currency, "totalIDR": q.Total, "lines": q.Lines}, nil
+	}
 	return 201, q, err
 }
 
@@ -326,6 +355,9 @@ func loadQuote(ctx context.Context, tx *sql.Tx, owner, id string) (quote, error)
 
 func (s *Service) getQuote(r *http.Request, tx *sql.Tx, owner string) (int, any, error) {
 	q, err := loadQuote(r.Context(), tx, owner, canonicalID(r.PathValue("id")))
+	if err == nil && q.ContactEmail == "" {
+		return 0, nil, sql.ErrNoRows
+	}
 	return 200, q, err
 }
 
@@ -349,6 +381,9 @@ func (s *Service) approve(r *http.Request, tx *sql.Tx, owner string) (int, any, 
 	q, err := loadQuote(ctx, tx, owner, canonicalID(r.PathValue("id")))
 	if err != nil {
 		return 0, nil, err
+	}
+	if q.ContactEmail == "" {
+		return 0, nil, conflict("checkout_details_required")
 	}
 	if input.Digest != q.Digest {
 		return 0, nil, conflict("quote_changed")

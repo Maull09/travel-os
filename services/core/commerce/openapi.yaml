@@ -3,6 +3,25 @@ info: {title: TravelOS checkout API, version: 1.0.0}
 servers: [{url: /api/v1}]
 security: [{session: []}]
 paths:
+  /trips/{id}/quote-previews:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      summary: Record immutable draft pricing without traveler information
+      description: Requires the current owned trip revision. Checkout issues a new quote with customer-supplied traveler details before approval.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              additionalProperties: false
+              properties:
+                revision: {type: integer, minimum: 1}
+      responses:
+        '201': {description: Immutable price snapshot with id, tripId, tripRevision, currency, lines, totalIDR and expiresAt}
+        '404': {description: Unknown or inaccessible draft}
+        '409': {description: Stale revision or changed availability}
   /trips/{id}/quotes:
     parameters: [{$ref: '#/components/parameters/ID'}]
     post:
@@ -145,6 +164,46 @@ paths:
       responses:
         '201': {description: Cancellation quote with id, refundIDR, expiresAt and policyCutoffAt}
         '409': {description: The booking is ineligible}
+  /bookings/{id}/cancellation-approvals:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
+    post:
+      summary: Record explicit customer approval for a quoted cancellation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [quoteId, consent]
+              properties:
+                quoteId: {type: string, format: uuid}
+                consent: {const: true}
+      responses:
+        '201': {description: Approval ID and expiry for the bound refund quote}
+        '409': {description: Ineligible, changed or expired quote or a different bound operation key}
+  /bookings/{id}/approved-cancellations:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
+    post:
+      summary: Execute a cancellation previously approved by the customer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approvalId]
+              properties:
+                approvalId: {type: string, format: uuid}
+      responses:
+        '202': {description: Existing refund workflow scheduled}
+        '200': {description: Referenced operation has already been accepted}
+        '409': {description: Approval is invalid or no longer authorizes this cancellation}
   /bookings/{id}/cancellations:
     parameters: [{$ref: '#/components/parameters/ID'}]
     post:

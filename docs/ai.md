@@ -35,9 +35,9 @@ Expose typed tools over an authenticated adapter to business APIs. Derive actor 
 | search_hotels | destination, check_in, check_out, guests | Read offers |
 | get_offer | offer_id | Read detail |
 | check_availability | offer_id, dates, quantity | Read current inventory |
-| create_trip_draft | selected_offer_ids, preferences | Own draft write |
-| update_itinerary | trip_id, expected_revision, items | Own draft write |
-| calculate_trip_quote | trip_id, revision | Create immutable quote |
+| create_trip_draft | title, travelers, optional selection | Create an owned draft with an optional first item |
+| update_itinerary | trip_id, expected_revision, operation, item_id and selection as required | Add, replace or remove one item through the shared revision-checked draft API |
+| calculate_trip_quote | trip_id, revision | Create an immutable price snapshot for an owned draft |
 | get_booking_details | booking_id | Own booking read |
 | get_cancellation_policy | booking_id | Own policy read |
 | confirm_booking | quote_id, approval_id, idempotency_key | Approved shared checkout |
@@ -46,6 +46,10 @@ Expose typed tools over an authenticated adapter to business APIs. Derive actor 
 Do not expose raw capture/refund/hold primitives to the MVP agent; checkout workflow owns them. Future activity and transport tools follow the same policy. Approval creation is not a model-callable tool. Approval binds actor, action, immutable parameters, quote digest, expiry and logical operation; reject altered or expired approval. Repeated authorized requests with same key resolve to the same operation.
 
 Tool result envelope: status, data, stable error_code, retryable, request_id. Search returns authoritative IDs and price freshness; model must not invent identifiers. Limit result size and redact PII. Test invalid schema, cross-user IDs, expired approval, repeated call, malicious supplier content and timeout.
+
+The stateless Streamable HTTP adapter at `/api/v1/mcp` uses the authenticated TravelOS customer session. Transport access and the shared business endpoints both check identity. The adapter forwards only a fixed set of operations, limits request size and per-customer traffic, and projects travel facts before returning results. A price snapshot created by the draft tool has no traveler or contact details. Checkout creates a fresh quote after the customer supplies those details and explicitly reviews and approves it.
+
+The cancellation approval API binds a customer-confirmed refund quote to an operation key and issues an opaque approval ID. The delegated execution endpoint checks the booking owner, approval ID, key, quote amount and expiry before starting the existing refund workflow. The MCP tool list exposes execution only. The conventional cancellation control can continue to confirm and execute in a single customer action.
 
 ---
 

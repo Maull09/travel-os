@@ -7,6 +7,7 @@ COPY services/core/identity ./identity
 COPY services/core/catalog ./catalog
 COPY services/core/trips ./trips
 COPY services/core/commerce ./commerce
+COPY services/core/aitools ./aitools
 
 FROM source AS build
 RUN CGO_ENABLED=0 go build -trimpath -o /travelos-api .

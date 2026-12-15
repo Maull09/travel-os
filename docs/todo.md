@@ -290,15 +290,18 @@ Phase 3 security verification found five reachable advisories in the pinned Go 1
 
 ## Phase 4: AI engineering
 
-- [ ] **TSK-066: Scoped MCP read tools**
+- [x] **TSK-066: Scoped MCP read tools**
   - Depends on: TSK-058, TSK-059, TSK-060.
   - Acceptance and verification: Typed search/detail/availability/booking/policy tools; reject foreign IDs.
-- [ ] **TSK-067: MCP draft and quote tools**
+  - Verified with the MCP HTTP transport and PostgreSQL. Published search works, foreign booking IDs are rejected, and responses omit traveler and contact data.
+- [x] **TSK-067: MCP draft and quote tools**
   - Depends on: TSK-066.
   - Acceptance and verification: Create/update draft and calculate quote via shared API; revision checks.
-- [ ] **TSK-068: MCP approved booking/cancellation tools**
+  - PostgreSQL integration tests verified draft creation, an edit with revision advancement, stale and foreign edit rejection, and immutable quote preview pricing. The checkout approval endpoint rejected the price-only preview.
+- [x] **TSK-068: MCP approved booking/cancellation tools**
   - Depends on: TSK-067.
   - Acceptance and verification: Bound approval only; no approval creation or raw payment primitives.
+  - PostgreSQL verified approved checkout and cancellation replay, rejection of foreign and stale approval, expiry, quote replacement, and changed cancellation keys, with one logical refund.
 - [ ] **TSK-069: Planner preferences and clarification**
   - Depends on: TSK-066, TSK-067, TSK-068.
   - Acceptance and verification: Structured constraints; missing requirements clarified; bounded execution.

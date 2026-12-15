@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"travelos/core/aitools"
+	"travelos/core/catalog"
 	"travelos/core/identity"
 	"travelos/core/trips"
 
@@ -160,6 +162,8 @@ func TestPostgresCheckout(t *testing.T) {
 	mux := http.NewServeMux()
 	identity.RegisterRoutes(mux, db, origin)
 	trips.RegisterRoutes(mux, db, origin)
+	catalog.RegisterRoutes(mux, db, origin)
+	aitools.Register(mux, db, origin)
 	host := os.Getenv("TRAVELOS_TEMPORAL_TEST_HOST")
 	holdTTL := 6 * time.Second
 	if host != "" {
@@ -279,6 +283,60 @@ func TestPostgresCheckout(t *testing.T) {
 	sqlExec(t, db, `INSERT INTO public.memberships(user_id,partner_id) VALUES($1,$2)`, userID(partnerUser), airlineTenant)
 	sqlExec(t, db, `UPDATE public.users SET is_admin=true WHERE id=$1`, userID(admin))
 	selection := map[string]any{"offer": f.flight, "cabin": "economy"}
+	runTool := func(name string, args map[string]any, cookie *http.Cookie) string {
+		t.Helper()
+		input := map[string]any{"jsonrpc": "2.0", "method": "tools/call", "id": 1,
+			"params": map[string]any{"name": name, "arguments": args}}
+		return call("POST", "/mcp", input, cookie, map[string]string{
+			"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25",
+		}, 200).Body.String()
+	}
+	search := runTool("search_flights", map[string]any{"origin": "XQA", "destination": "XQB", "date": f.start.Format(localDate), "adults": 1}, owner)
+	if !strings.Contains(search, f.flight) {
+		t.Fatalf("MCP search did not return the published fixture: %s", search)
+	}
+	created := runTool("create_trip_draft", map[string]any{"title": "MCP draft", "travelers": 1, "selection": selection}, owner)
+	var createdReply struct {
+		Result struct {
+			StructuredContent struct {
+				Data struct {
+					ID       string `json:"id"`
+					Revision int    `json:"revision"`
+					Items    []struct {
+						ID string `json:"id"`
+					} `json:"items"`
+				} `json:"data"`
+			} `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(created), &createdReply); err != nil {
+		t.Fatal(err)
+	}
+	toolDraft := createdReply.Result.StructuredContent.Data
+	if toolDraft.ID == "" || toolDraft.Revision != 1 || len(toolDraft.Items) != 1 {
+		t.Fatalf("MCP draft was not created: %s", created)
+	}
+	edit := map[string]any{"trip_id": toolDraft.ID, "expected_revision": 1, "operation": "replace",
+		"item_id": toolDraft.Items[0].ID, "selection": selection}
+	if reply := runTool("update_itinerary", edit, foreign); !strings.Contains(reply, "not_found") {
+		t.Fatalf("foreign draft edit was not rejected: %s", reply)
+	}
+	if reply := runTool("update_itinerary", edit, owner); !strings.Contains(reply, `"revision":2`) {
+		t.Fatalf("owned draft edit did not advance its revision: %s", reply)
+	}
+	preview := runTool("calculate_trip_quote", map[string]any{"trip_id": toolDraft.ID, "revision": 2}, owner)
+	if !strings.Contains(preview, "350000") || strings.Contains(preview, "contactEmail") {
+		t.Fatalf("invalid private-data-free quote preview: %s", preview)
+	}
+	var previewID, previewDigest string
+	if err := db.QueryRow(`SELECT id,digest FROM public.quotes WHERE trip_id=$1`, toolDraft.ID).Scan(&previewID, &previewDigest); err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "/quotes/"+previewID, nil, owner, nil, 404)
+	call("POST", "/quotes/"+previewID+"/approvals", map[string]any{"digest": previewDigest, "consent": true}, owner, nil, 409)
+	if reply := runTool("update_itinerary", edit, owner); !strings.Contains(reply, "trip_conflict") {
+		t.Fatalf("stale revision was not rejected: %s", reply)
+	}
 	createTrip := func() string {
 		t.Helper()
 		res := call("POST", "/trips", map[string]any{"title": "Checkout test", "travelers": 1, "selection": selection}, owner, nil, 201)
@@ -318,6 +376,10 @@ func TestPostgresCheckout(t *testing.T) {
 	staleApproval := approveQuote(stale)
 	call("PATCH", "/trips/"+stale.TripID, map[string]any{"revision": 1, "title": "Changed checkout trip"}, owner, nil, 200)
 	call("POST", "/bookings", bookingInput{stale.ID, staleApproval.ID, ""}, owner, map[string]string{"Idempotency-Key": "stale-revision"}, 409)
+	if reply := runTool("confirm_booking", map[string]any{"quote_id": stale.ID, "approval_id": staleApproval.ID,
+		"idempotency_key": "mcp-stale-approval"}, owner); !strings.Contains(reply, "trip_conflict") {
+		t.Fatalf("MCP accepted a stale checkout approval: %s", reply)
+	}
 	repriced := quoteTrip(createTrip())
 	repricedApproval := approveQuote(repriced)
 	sqlExec(t, db, `UPDATE public.flight_inventory SET price_idr=360000 WHERE flight_instance_id=$1`, f.flight)
@@ -343,8 +405,17 @@ func TestPostgresCheckout(t *testing.T) {
 		t.Fatalf("combined immutable quote did not include both room nights: %+v", combinedQuote)
 	}
 	combinedApproval := approveQuote(combinedQuote)
-	combinedBooking := responseValue[booking](t, call("POST", "/bookings", bookingInput{combinedQuote.ID, combinedApproval.ID, "success"},
-		owner, map[string]string{"Idempotency-Key": "combined-hold-and-capture"}, 202))
+	combinedOperation := map[string]any{"quote_id": combinedQuote.ID, "approval_id": combinedApproval.ID,
+		"idempotency_key": "combined-hold-and-capture"}
+	if reply := runTool("confirm_booking", combinedOperation, foreign); !strings.Contains(reply, "not_found") {
+		t.Fatalf("MCP accepted an approval for another customer: %s", reply)
+	}
+	request := runTool("confirm_booking", combinedOperation, owner)
+	var combinedBooking booking
+	sqlScan(t, db, `SELECT id FROM public.bookings WHERE quote_id=$1`, &combinedBooking.ID, combinedQuote.ID)
+	if !strings.Contains(request, combinedBooking.ID) || !strings.Contains(runTool("confirm_booking", combinedOperation, owner), combinedBooking.ID) {
+		t.Fatalf("MCP did not resolve the same booking for an approved replay: %s", request)
+	}
 
 	input := bookingInput{q.ID, approved.ID, "timeout_after_effect"}
 	key := map[string]string{"Idempotency-Key": "checkout-capture-once"}
@@ -458,6 +529,12 @@ func TestPostgresCheckout(t *testing.T) {
 		t.Fatalf("expected two sold room nights and no stranded holds, encoded counts=%d", count)
 	}
 	bookingPath := "/bookings/" + combinedBooking.ID
+	if reply := runTool("get_booking_details", map[string]any{"booking_id": combinedBooking.ID}, foreign); !strings.Contains(reply, "not_found") {
+		t.Fatalf("foreign booking was not rejected by MCP: %s", reply)
+	}
+	if reply := runTool("get_cancellation_policy", map[string]any{"booking_id": combinedBooking.ID}, owner); !strings.Contains(reply, `"cancellationEligible":true`) {
+		t.Fatalf("owner did not receive the applicable policy: %s", reply)
+	}
 	upcoming := call("GET", "/bookings?filter=upcoming", nil, owner, nil, 200)
 	if !strings.Contains(upcoming.Body.String(), combinedBooking.ID) {
 		t.Fatal("upcoming booking is missing")
@@ -487,9 +564,40 @@ func TestPostgresCheckout(t *testing.T) {
 	}
 	call("POST", bookingPath+"/cancellations", map[string]any{"quoteId": refund.ID, "consent": false}, owner, nil, 422)
 	approvedRefund := map[string]any{"quoteId": refund.ID, "consent": true}
-	call("POST", bookingPath+"/cancellations", approvedRefund, owner, nil, 202)
-	call("POST", bookingPath+"/cancellations", approvedRefund, owner, nil, 200)
+	const cancelKey = "approved-cancellation-test"
+	cancellationArgs := map[string]any{"booking_id": combinedBooking.ID, "approval_id": refund.ID, "idempotency_key": cancelKey}
+	if reply := runTool("cancel_booking", cancellationArgs, owner); !strings.Contains(reply, "invalid_approval") {
+		t.Fatalf("refund quote alone authorized cancellation: %s", reply)
+	}
+	headers := map[string]string{"Idempotency-Key": cancelKey}
+	grant := responseValue[approval](t, call("POST", bookingPath+"/cancellation-approvals", approvedRefund, owner, headers, 201))
+	cancellationArgs["approval_id"] = grant.ID
+	sqlExec(t, db, `UPDATE public.booking_cancellations SET expires_at=clock_timestamp() WHERE booking_id=$1`, combinedBooking.ID)
+	if reply := runTool("cancel_booking", cancellationArgs, owner); !strings.Contains(reply, "cancellation_quote_changed") {
+		t.Fatalf("expired cancellation approval was accepted: %s", reply)
+	}
+	refund = responseValue[cancellation](t, call("POST", bookingPath+"/cancellation-quote", struct{}{}, owner, nil, 201))
+	approvedRefund["quoteId"] = refund.ID
+	if reply := runTool("cancel_booking", cancellationArgs, owner); !strings.Contains(reply, "invalid_approval") {
+		t.Fatalf("new quote did not invalidate the prior approval: %s", reply)
+	}
+	grant = responseValue[approval](t, call("POST", bookingPath+"/cancellation-approvals", approvedRefund, owner, headers, 201))
+	cancellationArgs["approval_id"] = grant.ID
+	if reply := runTool("cancel_booking", cancellationArgs, foreign); !strings.Contains(reply, "not_found") {
+		t.Fatalf("foreign cancellation grant was accepted: %s", reply)
+	}
+	cancellationArgs["idempotency_key"] = "another-cancellation-key"
+	if reply := runTool("cancel_booking", cancellationArgs, owner); !strings.Contains(reply, "invalid_approval") {
+		t.Fatalf("cancellation accepted a changed operation key: %s", reply)
+	}
+	cancellationArgs["idempotency_key"] = cancelKey
+	if reply := runTool("cancel_booking", cancellationArgs, owner); !strings.Contains(reply, "cancel_pending") {
+		t.Fatalf("customer-approved cancellation was not queued: %s", reply)
+	}
 	poll(combinedBooking.ID, "cancelled", "refund:succeeded")
+	if reply := runTool("cancel_booking", cancellationArgs, owner); !strings.Contains(reply, `"status":"cancelled"`) {
+		t.Fatalf("approved cancellation replay did not return final status: %s", reply)
+	}
 	call("POST", bookingPath+"/cancellations", approvedRefund, owner, nil, 200)
 	call("GET", bookingPath+"/voucher", nil, owner, nil, 409)
 	sqlScan(t, db, `SELECT count(*) FROM public.payment_attempts WHERE booking_id=$1 AND operation='refund' AND amount_idr=$2`, &count, combinedBooking.ID, combinedQuote.Total)
