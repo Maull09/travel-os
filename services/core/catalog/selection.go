@@ -22,6 +22,11 @@ type Selection struct {
 	CheckOut   string `json:"checkOut,omitempty"`
 	Rooms      int    `json:"rooms,omitempty"`
 	RateOption string `json:"rateOption,omitempty"`
+	Package    string `json:"package,omitempty"`
+	Slot       string `json:"slot,omitempty"`
+	Adults     int    `json:"adults,omitempty"`
+	Children   int    `json:"children,omitempty"`
+	PlannedAt  string `json:"plannedAt,omitempty"`
 }
 
 type Estimate struct {
@@ -47,6 +52,12 @@ func EstimateSelection(ctx context.Context, tx *sql.Tx, selection Selection, tra
 	err := tx.QueryRowContext(ctx, `SELECT kind FROM public.catalog_offers WHERE id=$1 AND state='published'`, offerID).Scan(&kind)
 	if err != nil {
 		return Estimate{}, err
+	}
+	if kind == "activity" {
+		return estimateActivity(ctx, tx, offerID, selection, travelers)
+	}
+	if selection.Package != "" || selection.Slot != "" || selection.Adults != 0 || selection.Children != 0 || selection.PlannedAt != "" {
+		return Estimate{}, ErrInvalidSelection
 	}
 	result := Estimate{Kind: kind}
 	if kind == "airline" {

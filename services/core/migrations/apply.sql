@@ -15,3 +15,4 @@
 \ir 000015_cancellations.sql
 \ir 000016_outbox.sql
 \ir 000017_cancellation_approvals.sql
+\ir 000018_activities.sql

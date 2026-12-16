@@ -43,6 +43,9 @@ func cancellationDeadline(ctx context.Context, tx *sql.Tx, lines []quoteLine) (t
 			}
 			deadline = deadline.Add(-48 * time.Hour)
 		}
+		if line.Activity != nil && line.Activity.RefundCutoffMinutes != nil {
+			deadline = line.Activity.StartsAt.Add(-time.Duration(*line.Activity.RefundCutoffMinutes) * time.Minute)
+		}
 		if deadline.IsZero() {
 			return time.Time{}, nil
 		}
@@ -54,10 +57,34 @@ func cancellationDeadline(ctx context.Context, tx *sql.Tx, lines []quoteLine) (t
 }
 
 type cancellation struct {
-	ID      string    `json:"id"`
-	Refund  int64     `json:"refundIDR"`
-	Expires time.Time `json:"expiresAt"`
-	Cutoff  time.Time `json:"policyCutoffAt"`
+	ID      string             `json:"id"`
+	Refund  int64              `json:"refundIDR"`
+	Expires time.Time          `json:"expiresAt"`
+	Cutoff  time.Time          `json:"policyCutoffAt"`
+	Lines   []cancellationLine `json:"lines"`
+}
+
+type cancellationLine struct {
+	ItemID string `json:"itemId"`
+	Name   string `json:"name"`
+	Terms  string `json:"terms"`
+	Fee    int64  `json:"feeIDR"`
+	Refund int64  `json:"refundIDR"`
+}
+
+func refundBreakdown(lines []quoteLine) (int64, []cancellationLine) {
+	var total int64
+	items := make([]cancellationLine, 0, len(lines))
+	for _, line := range lines {
+		var fee int64
+		if line.Activity != nil {
+			fee = (line.Total*int64(line.Activity.CancellationFeePercent) + 99) / 100
+		}
+		refund := line.Total - fee
+		total += refund
+		items = append(items, cancellationLine{ItemID: line.ItemID, Name: line.Name, Terms: line.Terms, Fee: fee, Refund: refund})
+	}
+	return total, items
 }
 
 func lockedBooking(r *http.Request, tx *sql.Tx, owner string) (bookingDetail, error) {
@@ -98,7 +125,8 @@ func (s *Service) cancellationQuote(r *http.Request, tx *sql.Tx, owner string) (
 	if cutoff.Before(expires) {
 		expires = cutoff
 	}
-	q := cancellation{Refund: b.Total, Expires: expires, Cutoff: cutoff}
+	refund, lines := refundBreakdown(b.Lines)
+	q := cancellation{Refund: refund, Expires: expires, Cutoff: cutoff, Lines: lines}
 	err = tx.QueryRowContext(ctx, `INSERT INTO public.booking_cancellations(booking_id,refund_idr,expires_at)
 		VALUES($1,$2,$3) ON CONFLICT(booking_id) DO UPDATE SET id=gen_random_uuid(),refund_idr=excluded.refund_idr,
 		expires_at=excluded.expires_at, delegated_id=NULL, delegated_key=NULL
@@ -144,7 +172,8 @@ func applyCancellation(ctx context.Context, tx *sql.Tx, owner string, b bookingD
 	if err != nil {
 		return 0, nil, err
 	}
-	if !b.Eligible || !now.Before(expires) || amount != b.Total {
+	refund, _ := refundBreakdown(b.Lines)
+	if !b.Eligible || !now.Before(expires) || amount != refund {
 		return 0, nil, conflict("cancellation_quote_changed")
 	}
 	var captured int64
@@ -174,8 +203,8 @@ func finishCancellation(ctx context.Context, tx *sql.Tx, b reservation) error {
 		return err
 	}
 	for _, item := range resources {
-		table, where := inventory(item)
-		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET sold=sold-$3,version=version+1 WHERE "+where+" AND sold >= $3", item.ID, item.Variant, item.Quantity)
+		table, where, version := inventory(item)
+		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET sold=sold-$3"+version+" WHERE "+where+" AND sold >= $3", item.ID, item.Variant, item.Quantity)
 		if err != nil {
 			return err
 		}

@@ -6,8 +6,9 @@ import {useRouter} from "next/navigation";
 import {mutate,mutationError} from "../../mutation";
 import type {Selection,Trip,TripSummary} from "../../trips/data";
 
-export function TripSelector({selection,trips,draft,replacement,travelers}:{
+export function TripSelector({selection,trips,draft,replacement,travelers,visit}:{
   selection:Selection;trips:TripSummary[];draft:string;replacement:string;travelers:number;
+  visit?: {date:string;offset:string;time:string};
 }){
   const router=useRouter();
   const intended=trips.find(trip=>trip.id===draft);
@@ -40,13 +41,15 @@ export function TripSelector({selection,trips,draft,replacement,travelers}:{
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     const data=new FormData(event.currentTarget);
+    const visitTime=String(data.get("visitTime") ?? "");
+    const selectedOffer=visit&&visitTime?{...selection,plannedAt:`${visit.date}T${visitTime}:00${visit.offset}`}:selection;
     setPending(true);setMessage("");setReload(false);
     try{
       const trip=target==="new"?
-        await mutate<Trip>("/trips","POST",{title:String(data.get("title")).trim(),travelers:Number(data.get("travelers")),selection}):
+        await mutate<Trip>("/trips","POST",{title:String(data.get("title")).trim(),travelers:Number(data.get("travelers")),selection:selectedOffer}):
         selectedTrip?
           await mutate<Trip>(`/trips/${selectedTrip.id}/items${replacing?`/${encodeURIComponent(replacement)}`:""}`,
-            replacing?"PUT":"POST",{revision:selectedTrip.revision,selection}):
+            replacing?"PUT":"POST",{revision:selectedTrip.revision,selection:selectedOffer}):
           null;
       if(!trip){setMessage("Choose an available draft.");return;}
       router.push(`/trips/${trip.id}`);
@@ -61,6 +64,7 @@ export function TripSelector({selection,trips,draft,replacement,travelers}:{
       <fieldset disabled={pending}>
         <legend>{replacing?"Replace item in trip":trips.length?"Choose a trip draft":"New trip draft"}</legend>
         <div className="offer-trip-fields">
+          {visit&&<label>Planned visit time (optional)<input type="time" name="visitTime" defaultValue={visit.time} /></label>}
           {trips.length>0&&<label className="offer-trip-target">Trip draft<select value={target} onChange={event=>setTarget(event.target.value)}>
             {trips.map(trip=><option key={trip.id} value={trip.id}>{trip.title} ({trip.travelers} travelers)</option>)}
             <option value="new">New trip draft</option>

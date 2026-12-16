@@ -65,6 +65,8 @@ All entries are proposed baseline decisions for the starter project. Supersede r
 | 011 | Go core, Python AI, TypeScript UI | Learning breadth; increased build and contract complexity |
 | 012 | Payment unknown state requires reconciliation | Avoid duplicate capture or premature inventory release |
 | 013 | Phase 3 keeps PostgreSQL dispatch and provides a Temporal runner | Exercise durable orchestration with shared business transactions. Defer a broker until independent consumer or lag requirements justify one. |
+| 014 | Proposed Phase 4 extension uses local activity inventory with the shared trip and checkout services | Supports one itinerary and atomic flight, hotel and activity holds in PostgreSQL |
+| 015 | Keep the planner behind the authenticated web gateway and create a proposed draft atomically in the core | The planner reads scoped MCP offers. The core estimates all selections inside the draft transaction and rolls it back if inventory or the total changes. Checkout owns quotes, consent and booking. |
 
 ### ADR template
 ID, date, status, context, options, decision, consequences, validation, supersedes. Record unresolved issues as proposed, not accepted.
@@ -74,7 +76,7 @@ ID, date, status, context, options, decision, consequences, validation, supersed
 ## Domain model
 
 ### Aggregates
-Identity: User, Role, Partner, Membership. Flight: Airport, Airline, FlightInstance, FareClass, FlightInventory. Hotel: Property, RoomType, RatePlan, RoomNightInventory. Trip: TripDraft, TripItem, Traveler. Commerce: Quote, QuoteLine, Approval, Booking, BookingItem, ReservationHold, PaymentAttempt, Refund. Operations: OutboxEvent, AuditEvent, ReconciliationCase.
+Identity: User, Role, Partner, Membership. Flight: Airport, Airline, FlightInstance, FareClass, FlightInventory. Hotel: Property, RoomType, RatePlan, RoomNightInventory. Activities extension: Activity, ActivityPackage, ActivitySlot and ActivityInventory. Trip: TripDraft, TripItem, Traveler. Commerce: Quote, QuoteLine, Approval, Booking, BookingItem, ReservationHold, PaymentAttempt, Refund. Operations: OutboxEvent, AuditEvent, ReconciliationCase.
 
 ### Invariants
 - INV-01: capacity >= held + sold; all quantities nonnegative.
@@ -87,9 +89,10 @@ Identity: User, Role, Partner, Membership. Flight: Airport, Airline, FlightInsta
 - INV-08: partner and customer resource access is ownership-scoped.
 - INV-09: expired or cancelled holds cannot be confirmed; late payment triggers reconciliation.
 - INV-10: refund total cannot exceed captured amount.
+- INV-11: an activity reservation consumes the validated attendee quantity from an authoritative slot inventory pool. Packages sharing a physical slot consume the same pool. Combined checkout acquires required flight, hotel and activity units in one local transaction.
 
 ### Time model
-Store flight departure/arrival as UTC instants with airport IANA timezone for display. Hotel dates are local calendar dates. Use injected clock in tests. Validate date ranges and passenger/room occupancy before quoting.
+Store flight departure/arrival as UTC instants with airport IANA timezone for display. Hotel dates are local calendar dates. Store activity slot bounds as UTC instants and show the venue IANA timezone, local validity date and check-in or meeting time. Validate date ranges, occupancy and attendee eligibility before quoting. Use an injected clock in tests.
 
 ### State ownership
 Booking state is separate from reservation and payment states. Never infer payment success from booking status or client callback. See architecture.md#booking-and-payment-engineering for transitions.
@@ -230,6 +233,20 @@ Phase 3 uses an opt-in Temporal runner with the same payment and inventory servi
 
 ---
 
+## Activities and combined itinerary (proposed Phase 4 extension)
+
+Extend the Go catalog and trip modules with a typed activity item. Add forward migrations for published activity metadata, packages, scoped slot inventory, attendee-category IDR rates and policy versions. A fixed-date admission slot covers its local visit window. A scheduled package uses a published start/end and meeting time. Several packages may reference one capacity pool for the same occurrence. Price and capacity use authoritative server records. The proposed public API exposes GET /activities and GET /activities/{id} under /api/v1. Define their dated search, detail and selection contracts in OpenAPI before implementation.
+
+Migration 18 adds activity offers, packages, policy versions and physical slot pools. Each slot/package link stores adult and optional child rates and a policy version. `GET /api/v1/activity-slots` returns bounded dated candidates for the planner and supports revalidation by exact package and slot. Combined checkout locks flight seats first, then hotel nights, then activity slots. Each resource group uses a stable ID order. Whole-booking cancellation uses the most restrictive cutoff and calculates fees from the captured quote. Activity percentage fees round up to an integer IDR. A voucher is issued only after confirmed capture and becomes unavailable when cancellation starts.
+
+Persist immutable activity selections in the trip and booking flow using activity, package and slot IDs, participant-category quantities and a separate planned time when applicable. Validate ownership, local dates, participant rules, permitted visit window and relevant schedule conflicts on the server. Use the same quote and approval binding for all three product types. Bind reserved slot, quantities, amount and policy version to quote lines. A changed selection or price requires fresh approval.
+
+Acquire all local holds using a consistent resource and row lock order across flight seats, hotel nights and activity pools. On any unavailable unit, roll back the reservation transaction before payment authorization. Share hold expiry, unknown-payment reconciliation and idempotency with existing bookings. Generate a simulated voucher per confirmed activity item after verified payment capture, with approved validity, venue and redemption instructions. The initial extension uses eligible whole-booking cancellation with per-item policy and fee breakdown. Scope, refunds and any unresolved outcomes follow the shared cancellation workflow.
+
+Seed synthetic venues, fixed-date and timed-slot experiences, shared-capacity packages and deterministic prices/policies. Real provider adapters and separately scoped supplier workspaces remain future decisions.
+
+---
+
 ## Events and asynchronous processing
 
 MVP: PostgreSQL transactional outbox plus worker. Later: Kafka or Redpanda if independent consumers justify it. Write event and business change in the same transaction. Relay may publish twice; consumers deduplicate by event_id and consumer name in the same transaction as their side effect where possible.
@@ -367,6 +384,11 @@ Unit tests: price arithmetic, state transitions, dates, policy, optimizer constr
 | T13 | AI unavailable | Manual checkout remains functional |
 | T14 | Backup restore | Verified data and documented recovery time |
 | T15 | Cancellation/refund retry | Refund <= captured; no duplicate refund |
+| T16 | Last activity capacity contested and combined checkout loses a slot | Capacity never oversells across packages; a rejected trip leaves no flight/hotel hold or charge |
+| T17 | Activity overlaps airport timing or fails attendee eligibility | Server and planner identify the conflicting slot using venue-local display and UTC interval checks |
+| T18 | Activity slot, quantity or rate changes after review | Old quote/approval fails; customer reviews a fresh combined quote before payment |
+| T19 | Confirm or cancel a combined booking | Per-item vouchers follow verified capture; cancellation uses recorded policy and refund remains idempotent |
+| T20 | Complete a combined itinerary manually and with the planner | Both flows use identical trip, quote, approval and checkout services; manual flow works during AI outage |
 
 Use Go test, pytest, Testcontainers, Playwright and k6 as phases require. Load test with dataset size, concurrency, duration, hardware, cache state, errors and latency percentiles recorded. Compare correctness before throughput. Chaos experiments only in isolated test environments. No benchmark claims until measured.
 

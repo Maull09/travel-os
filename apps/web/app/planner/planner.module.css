@@ -1,0 +1,88 @@
+.page {
+  max-inline-size: 80rem;
+  padding: clamp(1.75rem, 5vw, 4rem) clamp(1rem, 4vw, 2rem) 4rem;
+}
+
+.header { margin-block-end: 2rem; }
+.header h1 { font-size: clamp(2.4rem, 6vw, 4rem); }
+.header p, .draft p { color: var(--muted); line-height: 1.55; }
+.panel[id] { scroll-margin-block-start: 6rem; }
+.workspace { display: grid; gap: 1.25rem; }
+.panel, .option, .draft {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  padding: clamp(1rem, 3vw, 1.5rem);
+  min-inline-size: 0;
+}
+
+.panel h2, .proposals h2, .draft h2 {
+  margin: 0;
+  color: var(--primary);
+  font: 600 1.75rem / 1.2 var(--heading-font);
+}
+
+.sectionHeader, .actions, .manual { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.sectionHeader { justify-content: space-between; }
+.conversation {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1.25rem;
+}
+.turn { display: grid; gap: 0.65rem; }
+.reply, .question {
+  margin: 0;
+  max-inline-size: min(38rem, 92%);
+  padding: 0.65rem 0.85rem;
+  box-sizing: border-box;
+  border-radius: 0.65rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.reply { justify-self: start; background: var(--background); }
+.reply p, .reply ul { margin: 0; }
+.reply ul { padding-inline-start: 1.3rem; margin-block-start: 0.4rem; }
+.question { justify-self: end; background: var(--champagne); }
+.composer { display: grid; gap: 0.5rem; }
+.composer label, .fields label { font-weight: 700; font-size: 0.9rem; }
+.composer textarea, .fields input:not([type="checkbox"]), .fields select {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #9a8588;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+}
+.composer textarea { resize: vertical; }
+.status:not(:empty) { margin-block: 0.9rem; color: var(--primary); font-weight: 600; }
+.manual { margin-block-start: 1.25rem; padding-block-start: 0.85rem; border-block-start: 1px solid var(--line); font-size: 0.9rem; }
+.fields { display: grid; gap: 0.9rem; border: 0; padding: 0; margin: 1rem 0 0; min-inline-size: 0; }
+.fields label { display: grid; align-content: start; gap: 0.35rem; min-inline-size: 0; }
+.fields .checkbox { display: flex; align-items: center; min-block-size: 2.75rem; align-self: end; }
+.checkbox input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--primary); }
+.full { grid-column: 1 / -1; }
+.transferReview { display: flex; align-items: center; gap: .65rem; margin-block-start: .75rem; min-block-size: 2.75rem; color: var(--muted); }
+.transferReview input { inline-size: 1.125rem; block-size: 1.125rem; flex: 0 0 auto; accent-color: var(--primary); }
+.fields button, .option button { inline-size: 100%; }
+.proposals, .draft { margin-block-start: 1.75rem; }
+.options { display: grid; gap: 0.9rem; margin-block-start: 0.85rem; }
+.option { display: grid; gap: 0.9rem; grid-template-rows: auto 1fr auto; }
+.option header { background: var(--background); border-radius: 0.5rem; padding: 0.75rem; }
+.option h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+.option header strong { color: var(--primary); font-size: 1.35rem; }
+.option header p, .option dd { margin: 0; color: var(--muted); font-size: 0.87rem; }
+.option dl { display: grid; gap: 0.7rem; margin: 0; }
+.option dl > div { border-block-start: 1px solid var(--line); padding-block-start: 0.6rem; }
+.option dt { color: var(--primary); font-weight: 700; font-size: 0.8rem; }
+.option dd { margin-block-start: 0.15rem; overflow-wrap: anywhere; }
+.option dd strong { color: var(--text); }
+
+@media (min-width: 26rem) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 49rem) {
+  .workspace { grid-template-columns: minmax(0, 1.55fr) minmax(18rem, 1fr); align-items: start; }
+  .options { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+}

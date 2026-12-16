@@ -152,6 +152,16 @@ paths:
         '200': {description: Text voucher attachment}
         '404': {description: Missing or foreign booking}
         '409': {description: Voucher unavailable for the current status}
+  /bookings/{id}/vouchers/{item}:
+    get:
+      summary: Download an activity voucher after verified capture
+      parameters:
+        - {$ref: '#/components/parameters/ID'}
+        - {in: path, name: item, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Text voucher with slot validity, venue, meeting point, attendee counts and redemption}
+        '404': {description: Booking or activity item missing}
+        '409': {description: Voucher unavailable in the current booking state}
   /bookings/{id}/cancellation-quote:
     parameters: [{$ref: '#/components/parameters/ID'}]
     post:
@@ -162,7 +172,7 @@ paths:
           application/json:
             schema: {type: object, additionalProperties: false}
       responses:
-        '201': {description: Cancellation quote with id, refundIDR, expiresAt and policyCutoffAt}
+        '201': {description: Cancellation quote with id, refundIDR, expiresAt, policyCutoffAt and per-item fee and refund lines}
         '409': {description: The booking is ineligible}
   /bookings/{id}/cancellation-approvals:
     parameters:
@@ -358,15 +368,29 @@ components:
       required: [itemId, kind, name, selection, starts, ends, quantity, unit, totalIDR, terms]
       properties:
         itemId: {type: string, format: uuid}
-        kind: {enum: [airline, hotel]}
+        kind: {enum: [airline, hotel, activity]}
         name: {type: string}
         selection: {$ref: '../trips/openapi.yaml#/components/schemas/Selection'}
         starts: {type: string, format: date}
         ends: {type: string, format: date}
         quantity: {type: integer, minimum: 1}
-        unit: {enum: [seat, room]}
+        unit: {enum: [seat, room, participant]}
         totalIDR: {type: integer, minimum: 1}
         terms: {type: string}
+        activity:
+          type: object
+          description: Immutable activity snapshot including slot, category quantities, prices, policy version and redemption.
+          required: [slot, package, startsAt, endsAt, adults, children, adultIDR, policyVersion]
+          properties:
+            slot: {type: string, format: uuid}
+            package: {type: string, format: uuid}
+            startsAt: {type: string, format: date-time}
+            endsAt: {type: string, format: date-time}
+            adults: {type: integer}
+            children: {type: integer}
+            adultIDR: {type: integer}
+            childIDR: {type: integer}
+            policyVersion: {type: integer}
         nights:
           type: array
           items:

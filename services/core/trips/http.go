@@ -163,22 +163,27 @@ func (s service) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := readTrip(ctx, tx, owner, id)
-	if writeError(w, err) && writeError(w, tx.Commit()) {
+	if writeError(w, err) && writeError(w, validateSchedule(result)) && writeError(w, tx.Commit()) {
 		send(w, 200, result)
 	}
 }
 
 func (s service) create(w http.ResponseWriter, r *http.Request, tx *sql.Tx, owner string) {
 	var input struct {
-		Title     string             `json:"title"`
-		Travelers int                `json:"travelers"`
-		Selection *catalog.Selection `json:"selection"`
+		Title         string              `json:"title"`
+		Travelers     int                 `json:"travelers"`
+		Selection     *catalog.Selection  `json:"selection"`
+		Selections    []catalog.Selection `json:"selections"`
+		ExpectedTotal *int64              `json:"expectedTotalIDR"`
 	}
 	if !read(w, r, &input) {
 		return
 	}
 	input.Title = strings.TrimSpace(input.Title)
-	if !validTitle(input.Title) || input.Travelers < 1 || input.Travelers > 9 {
+	if !validTitle(input.Title) || input.Travelers < 1 || input.Travelers > 9 ||
+		len(input.Selections) > 4 || input.Selection != nil && input.Selections != nil ||
+		input.Selections != nil && (len(input.Selections) == 0 || input.ExpectedTotal == nil) ||
+		input.ExpectedTotal != nil && (input.Selections == nil || *input.ExpectedTotal < 0) {
 		reply(w, 422, "invalid_trip")
 		return
 	}
@@ -190,11 +195,23 @@ func (s service) create(w http.ResponseWriter, r *http.Request, tx *sql.Tx, owne
 	if !writeError(w, err) {
 		return
 	}
-	if input.Selection != nil && !writeError(w, saveItem(ctx, tx, id, "", *input.Selection, input.Travelers)) {
-		return
+	if input.Selection != nil {
+		input.Selections = []catalog.Selection{*input.Selection}
+	}
+	for _, selection := range input.Selections {
+		if !writeError(w, saveItem(ctx, tx, id, "", selection, input.Travelers)) {
+			return
+		}
 	}
 	result, err := readTrip(ctx, tx, owner, id)
-	if writeError(w, err) && writeError(w, tx.Commit()) {
+	if !writeError(w, err) {
+		return
+	}
+	if input.ExpectedTotal != nil && result.Total != *input.ExpectedTotal {
+		reply(w, 409, "price_changed")
+		return
+	}
+	if writeError(w, validateSchedule(result)) && writeError(w, tx.Commit()) {
 		send(w, 201, result)
 	}
 }
@@ -230,6 +247,10 @@ func writeError(w http.ResponseWriter, err error) bool {
 		reply(w, 409, "offer_unavailable")
 	case errors.Is(err, catalog.ErrInvalidSelection):
 		reply(w, 422, "invalid_selection")
+	case errors.Is(err, catalog.ErrActivityEligibility):
+		reply(w, 422, "activity_ineligible")
+	case errors.Is(err, catalog.ErrActivitySchedule):
+		reply(w, 422, "activity_schedule_conflict")
 	case errors.As(err, &pg) && pg.Code == "23505":
 		reply(w, 409, "duplicate_offer")
 	default:

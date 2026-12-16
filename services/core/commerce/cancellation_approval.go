@@ -26,13 +26,14 @@ func (s *Service) approveCancellation(r *http.Request, tx *sql.Tx, owner string)
 	if !b.Eligible {
 		return 0, nil, conflict("cancellation_ineligible")
 	}
+	refund, _ := refundBreakdown(b.Lines)
 	var approved approval
 	err = tx.QueryRowContext(r.Context(), `UPDATE public.booking_cancellations
 		SET delegated_id=COALESCE(delegated_id,gen_random_uuid()),delegated_key=$3
 		WHERE booking_id=$1 AND id=$2 AND approved_at IS NULL
 		AND expires_at>clock_timestamp() AND refund_idr=$4
 		AND (delegated_key IS NULL OR delegated_key=$3)
-		RETURNING delegated_id,expires_at`, b.ID, id, key, b.Total).Scan(&approved.ID, &approved.Expires)
+		RETURNING delegated_id,expires_at`, b.ID, id, key, refund).Scan(&approved.ID, &approved.Expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, conflict("cancellation_quote_changed")
 	}

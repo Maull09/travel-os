@@ -39,6 +39,9 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, origin string) {
 	mux.HandleFunc("GET /api/v1/catalog/hotels", s.browseHotels)
 	mux.HandleFunc("GET /api/v1/flights", s.flights)
 	mux.HandleFunc("GET /api/v1/hotels", s.hotels)
+	mux.HandleFunc("GET /api/v1/activities", s.activities)
+	mux.HandleFunc("GET /api/v1/activities/{id}", s.activity)
+	mux.HandleFunc("GET /api/v1/activity-slots", s.activitySlots)
 	mux.HandleFunc("GET /api/v1/offers/{id}", s.offer)
 	mux.HandleFunc("GET /api/v1/offers/{id}/overview", s.overview)
 	mux.HandleFunc("GET /api/v1/offers/{id}/fares", s.flightFares)
@@ -77,6 +80,10 @@ func (s service) catalog(w http.ResponseWriter, r *http.Request) {
 			code = "unauthenticated"
 		}
 		fail(w, status, code)
+		return
+	}
+	if kind != "airline" && kind != "hotel" {
+		fail(w, 404, "not_found")
 		return
 	}
 	switch r.Pattern {

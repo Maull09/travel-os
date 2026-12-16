@@ -6,9 +6,12 @@ export type TripSummary = {
   id:string;title:string;travelers:number;revision:number;updated:string;
   itemCount:number;totalIDR:number;starts:string;ends:string;route:string;
 };
-export type Selection = {offer:string;cabin?:string;room?:string;checkIn?:string;checkOut?:string;rooms?:number;rateOption?:string};
+export type Selection = {offer:string;cabin?:string;room?:string;checkIn?:string;checkOut?:string;rooms?:number;rateOption?:string;
+  package?:string;slot?:string;adults?:number;children?:number;plannedAt?:string};
+type TripActivity = {name:string;packageName:string;timezone:string;destination:string;venue:string;meetingPoint:string;
+  startsAt:string;endsAt:string;meetingAt?:string;plannedAt?:string;adults:number;children:number};
 type TripItem = {id:string;starts:string;ends:string;amountIDR:number;selection:Selection}&(
-  {kind:"airline";details:Flight}|{kind:"hotel";details:Hotel}
+  {kind:"airline";details:Flight}|{kind:"hotel";details:Hotel}|{kind:"activity";details:TripActivity}
 );
 export type Trip = TripSummary & {items:TripItem[]};
 

@@ -86,7 +86,8 @@ func readTrip(ctx context.Context, tx *sql.Tx, owner, id string) (detail, error)
 func items(ctx context.Context, tx *sql.Tx, id string) ([]item, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id,kind,starts::text,ends::text,amount_idr,selection,details
-		FROM public.trip_items WHERE trip_id::text=$1 ORDER BY starts,details->>'departure',id`, id)
+		FROM public.trip_items WHERE trip_id::text=$1 ORDER BY starts,
+			COALESCE(details->>'departure',details->>'plannedAt',details->>'meetingAt',details->>'startsAt'),id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +105,14 @@ func items(ctx context.Context, tx *sql.Tx, id string) ([]item, error) {
 		result = append(result, value)
 	}
 	return result, rows.Err()
+}
+
+func validateSchedule(result detail) error {
+	estimates := make([]catalog.Estimate, 0, len(result.Items))
+	for _, item := range result.Items {
+		estimates = append(estimates, catalog.Estimate{Kind: item.Kind, Starts: item.Starts, Ends: item.Ends, Details: item.Details})
+	}
+	return catalog.ValidateActivitySchedule(estimates)
 }
 
 func saveItem(ctx context.Context, tx *sql.Tx, trip, id string, selection catalog.Selection, travelers int) error {

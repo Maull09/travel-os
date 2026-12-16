@@ -61,7 +61,8 @@ func readBookingDetail(ctx context.Context, tx *sql.Tx, owner, id string) (booki
 		if err != nil {
 			return result, err
 		}
-		result.Eligible = now.Before(cutoff)
+		refund, _ := refundBreakdown(result.Lines)
+		result.Eligible = now.Before(cutoff) && refund > 0
 	}
 	return result, nil
 }
@@ -148,8 +149,30 @@ func (s *Service) voucher(r *http.Request, tx *sql.Tx, owner string) (int, any, 
 	}
 	var file strings.Builder
 	fmt.Fprintf(&file, "TravelOS simulated voucher\nBooking %s\n\n", b.ID)
+	item := r.PathValue("item")
+	matched := item == ""
 	for _, line := range b.Lines {
+		if item != "" && (line.Activity == nil || canonicalID(item) != line.ItemID) {
+			continue
+		}
+		matched = true
 		fmt.Fprintf(&file, "%s\n%s to %s · %d %s\n\n", line.Name, line.Start, line.End, line.Quantity, line.Unit)
+		if activity := line.Activity; activity != nil {
+			zone, err := time.LoadLocation(activity.Timezone)
+			if err != nil {
+				return 0, nil, err
+			}
+			fmt.Fprintf(&file, "Activity item %s\nVenue: %s\nMeeting point: %s\nValid: %s to %s (%s)\n",
+				line.ItemID, activity.Venue, activity.MeetingPoint, activity.StartsAt.In(zone).Format(time.RFC3339),
+				activity.EndsAt.In(zone).Format(time.RFC3339), activity.Timezone)
+			if activity.MeetingAt != nil {
+				fmt.Fprintf(&file, "Meet at %s\n", activity.MeetingAt.In(zone).Format(time.RFC3339))
+			}
+			fmt.Fprintf(&file, "%d adults, %d children\nRedemption: %s\n\n", activity.Adults, activity.Children, activity.Redemption)
+		}
+	}
+	if !matched {
+		return 0, nil, sql.ErrNoRows
 	}
 	return 200, voucherFile(file.String()), nil
 }

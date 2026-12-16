@@ -34,23 +34,24 @@ type nightlyRate struct {
 }
 
 type quoteLine struct {
-	ItemID      string            `json:"itemId"`
-	Kind        string            `json:"kind"`
-	Name        string            `json:"name"`
-	Selection   catalog.Selection `json:"selection"`
-	Start       string            `json:"starts"`
-	End         string            `json:"ends"`
-	Quantity    int               `json:"quantity"`
-	Unit        string            `json:"unit"`
-	Total       int64             `json:"totalIDR"`
-	Terms       string            `json:"terms"`
-	Inclusions  json.RawMessage   `json:"inclusions,omitempty"`
-	Nights      []nightlyRate     `json:"nights,omitempty"`
-	Origin      string            `json:"origin,omitempty"`
-	Destination string            `json:"destination"`
-	Departure   *time.Time        `json:"departure,omitempty"`
-	Arrival     *time.Time        `json:"arrival,omitempty"`
-	Timezone    string            `json:"timezone,omitempty"`
+	ItemID      string                    `json:"itemId"`
+	Kind        string                    `json:"kind"`
+	Name        string                    `json:"name"`
+	Selection   catalog.Selection         `json:"selection"`
+	Start       string                    `json:"starts"`
+	End         string                    `json:"ends"`
+	Quantity    int                       `json:"quantity"`
+	Unit        string                    `json:"unit"`
+	Total       int64                     `json:"totalIDR"`
+	Terms       string                    `json:"terms"`
+	Inclusions  json.RawMessage           `json:"inclusions,omitempty"`
+	Nights      []nightlyRate             `json:"nights,omitempty"`
+	Origin      string                    `json:"origin,omitempty"`
+	Destination string                    `json:"destination"`
+	Departure   *time.Time                `json:"departure,omitempty"`
+	Arrival     *time.Time                `json:"arrival,omitempty"`
+	Timezone    string                    `json:"timezone,omitempty"`
+	Activity    *catalog.ActivityEstimate `json:"activity,omitempty"`
 }
 
 type snapshot struct {
@@ -136,12 +137,15 @@ func priceTrip(ctx context.Context, tx *sql.Tx, tripID string, travelers int) ([
 		return nil, 0, invalid("empty_trip")
 	}
 	var total int64
+	estimates := make([]catalog.Estimate, 0, len(lines))
 	for i := range lines {
 		line := &lines[i]
 		offer, err := catalog.EstimateSelection(ctx, tx, line.Selection, travelers)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), errors.Is(err, catalog.ErrInvalidSelection):
 			return nil, 0, conflict("offer_unavailable")
+		case errors.Is(err, catalog.ErrActivityEligibility):
+			return nil, 0, invalid("activity_ineligible")
 		case err != nil:
 			return nil, 0, err
 		}
@@ -149,6 +153,13 @@ func priceTrip(ctx context.Context, tx *sql.Tx, tripID string, travelers int) ([
 			return nil, 0, err
 		}
 		total += line.Total
+		estimates = append(estimates, offer)
+	}
+	if err := catalog.ValidateActivitySchedule(estimates); err != nil {
+		if errors.Is(err, catalog.ErrActivitySchedule) {
+			return nil, 0, invalid("activity_schedule_conflict")
+		}
+		return nil, 0, err
 	}
 	slices.SortFunc(lines, func(a, b quoteLine) int {
 		if a.Start != b.Start {
@@ -169,6 +180,18 @@ func priceTrip(ctx context.Context, tx *sql.Tx, tripID string, travelers int) ([
 }
 
 func (line *quoteLine) price(offer catalog.Estimate, travelers int) error {
+	if offer.Kind == "activity" {
+		var activity catalog.ActivityEstimate
+		if err := json.Unmarshal(offer.Details, &activity); err != nil {
+			return err
+		}
+		line.Kind, line.Start, line.End, line.Total = offer.Kind, offer.Starts, offer.Ends, offer.Amount
+		line.Name = activity.Name + " · " + activity.PackageName
+		line.Activity = &activity
+		line.Terms, line.Destination, line.Timezone = activity.Terms, activity.Destination, activity.Timezone
+		line.Quantity, line.Unit = activity.Adults+activity.Children, "participant"
+		return nil
+	}
 	var detail struct {
 		Airline, Number, Cabin, Name, Room, RateOptionName, Origin, Destination, Timezone, Terms string
 		Departure, Arrival                                                                       *time.Time
@@ -211,7 +234,7 @@ func validateItinerary(lines []quoteLine) error {
 	for _, line := range lines {
 		if line.Kind == "airline" {
 			flights = append(flights, line)
-		} else {
+		} else if line.Kind == "hotel" {
 			hotels = append(hotels, line)
 		}
 	}

@@ -1,7 +1,7 @@
 # Product and interaction design
 
 ## Navigation
-Customer: Search, Results, Trip, Checkout, My bookings, AI planner. Partner: Catalog, Availability calendar, Rates, Reservations. Admin: Bookings, Payment reconciliation, Audit, Incidents.
+Customer: Search, Results, Trip, Checkout, My bookings, AI planner and Activities when the Phase 4 extension ships. Partner: Catalog, Availability calendar, Rates, Reservations. Admin: Bookings, Payment reconciliation, Audit, Incidents.
 
 ## Conventional flow
 Search -> results -> offer detail -> trip draft -> quote -> review traveler details and cancellation policy -> approve checkout -> inventory hold -> simulated payment -> confirmation. Show pending status while processing; do not show success based on a browser redirect.
@@ -68,7 +68,7 @@ Use tabular numerals for prices, inventory and metrics; use system monospace for
 Use an 8px spacing grid, 8–12px control/card radii, restrained shadows and consistent outline icons with labels. Primary buttons are burgundy with white text; secondary buttons are outlined burgundy; tertiary actions use text; destructive actions use semantic danger. Define hover, pressed, focus, disabled and loading variants. Inputs use white surfaces and visible boundaries. Use champagne for selected tabs and AI proposal panels, not every card. Customer homepage uses destination photography and editorial headings; search results prioritize comparison; checkout prioritizes price and policy clarity. AI planner uses structured proposal cards and Manrope conversation text. Partner/admin use white tables, compact Manrope headings, burgundy active navigation and restrained champagne accents. Avoid fake supplier logos, ratings, urgency or live prices. Persistent “Demo marketplace · simulated bookings” indicator on checkout and vouchers. Preserve all existing page contracts and responsive rules.
 
 ### Layout and navigation
-Desktop: max content width 1280px, 24px gutters, customer top navigation with logo, Flights, Hotels, My trips, My bookings, AI planner (phase 4), account menu. Partner/admin use separate workspace shell with sidebar and tenant indicator. Mobile: 16px gutters, compact header, menu drawer, stacked cards, filter sheet, sticky checkout CTA that does not cover content. At 768px collapse multi-column forms; at 1024px allow results sidebar and sticky trip summary. Support 320px width without horizontal overflow except labeled data tables. Use breadcrumbs on nested detail pages, meaningful document titles and a skip link. Hide deferred modules until implemented.
+Desktop: max content width 1280px, 24px gutters, customer top navigation with logo, Flights, Hotels, My trips, My bookings, AI planner (Phase 4), Activities (Phase 4 extension) and account menu. Partner/admin use separate workspace shell with sidebar and tenant indicator. Mobile: 16px gutters, compact header, menu drawer, stacked cards, filter sheet, sticky checkout CTA that does not cover content. At 768px collapse multi-column forms; at 1024px allow results sidebar and sticky trip summary. Support 320px width without horizontal overflow except labeled data tables. Use breadcrumbs on nested detail pages, meaningful document titles and a skip link. Hide deferred modules until implemented.
 
 ## Route inventory
 Routes are proposed Next.js UI routes, not REST endpoints. All private routes enforce authentication and ownership on the server. Search state lives in URL parameters; sensitive traveler data never does.
@@ -78,6 +78,8 @@ Routes are proposed Next.js UI routes, not REST endpoints. All private routes en
 | / | Public | 1 | Home and search entry |
 | /flights | Public | 1 | Flight search/results |
 | /hotels | Public | 1 | Hotel search/results |
+| /activities | Public | 4 extension | Browse and filter dated experiences |
+| /activities/[id] | Public | 4 extension | Activity packages, slots, eligibility and venue details |
 | /offers/[id] | Public | 1 | Typed flight/hotel detail |
 | /offers/[id]/rooms/[roomId] | Public | 1 | Existing room link that opens the matching hotel card |
 | /login, /register | Public | 1 | Customer authentication |
@@ -87,7 +89,7 @@ Routes are proposed Next.js UI routes, not REST endpoints. All private routes en
 | /bookings | Customer | 2 | Booking history |
 | /bookings/[id] | Customer | 2 | Status, voucher, cancellation |
 | /account | Customer | 1 | Profile and sign out |
-| /planner | Customer | 4 | AI conversation and proposal |
+| /planner | Customer | 4 | AI conversation and editable itinerary proposal |
 | /partner | Partner | 1 | Operational overview |
 | /partner/catalog | Partner | 1 | Own offers |
 | /partner/catalog/new | Partner | 1 | Create offer |
@@ -130,6 +132,7 @@ Reference review dated 9 December 2026. The examples cover public product pages 
 | tiket.com | Destination shortcuts alongside product entry, filters and sorting for flights, baggage at fare detail, category labels for hotel photos, and booking references in orders. Hotel examples show breakfast and prices after tax as offer information. Its public partner guide groups inventory and price editing by room type. [Home](https://www.tiket.com/) · [Flights](https://www.tiket.com/id-id/flights) · [Hotel detail](https://www.tiket.com/id-id/hotel/indonesia/ayana-resort-bali-509001663066090596) · [Hotel rate examples](https://www.tiket.com/id-id/stories/tips/tips-trik-mendapatkan-promo-hotel-dan-tiket-murah-di-low-season) · [Extranet guide](https://tix.tiket.com/help-center/akun-extranet) |
 | Traveloka | Search, select an offer, review traveler details and payment, then retrieve the document from the booking. Hotel examples distinguish room size, beds, capacity and facilities from whether the selected rate includes breakfast. TERA documents separate booking and inventory tasks for property partners. [Flight booking guide](https://www.traveloka.com/id-id/how-to/bookflight) · [Hotel booking guide](https://www.traveloka.com/id-id/how-to/bookhotel) · [Room comparison](https://www.traveloka.com/id-id/accommodation/find/family-room-hotels-bali/2) · [Rate flexibility](https://www.traveloka.com/id-id/traveloka-accommodation-flexibility) · [TERA](https://tera.traveloka.com/partner/) |
 | Agoda | Property information separates location, facilities and guest feedback from room photos, dimensions, bedding and dated rates. Booking management groups records by trip status and explains eligible actions. The public partner guide organizes availability by room and date. [Hotel and room detail](https://www.agoda.com/id-id/pelangi-bali-hotel-spa/hotel/bali-id.html) · [Booking management](https://www.agoda.com/info/contact.html) · [Availability guide](https://agodapropertypartnerhelp.zendesk.com/hc/en-us/articles/115006485227-How-do-I-manage-my-availability) |
+| Klook and Traveloka Xperience | Activity pages group gallery, venue, package, visit date or slot, participants, inclusions, restrictions and voucher redemption. Klook distinguishes fixed and flexible validity. Traveloka shows venue, redemption window and refund/reschedule terms on the published activity. Use these decision points for TravelOS activity details and the itinerary. [Klook Waterbom Bali](https://www.klook.com/id/activity/175-waterbom-bali/) · [Klook voucher validity](https://www.klook.com/faq/category-83-question-8599/) · [Traveloka Uluwatu activity](https://www.traveloka.com/id-id/activities/indonesia/product/kecak-fire-dance-performance-ticket-at-uluwatu-temple-2000914218743) · [Traveloka booking guide](https://www.traveloka.com/id-id/help/attractions-activities/attractions-activities-info/attractions-activities-booking/booking-xperience-activity/how-do-i-book-an-attraction-or-activity-through-traveloka) |
 
 ### Home /
 
@@ -139,7 +142,9 @@ Reference review dated 9 December 2026. The examples cover public product pages 
 
 **Explore hotels.** Offer destination shortcuts above the hotel cards. Selecting a destination refreshes its hotel preview, and the catalog link opens the same destination. Show an image, property name, location, rating and review count when available, selected amenities, starting nightly price and View hotel. Align the price and action blocks across cards in the same row.
 
-**Images and states.** Use Uluwatu's coastline as the current hero, with its location caption. For the destination tiles, use the licensed Jatiluwih terraces, downtown Jakarta skyline, Losari waterfront and Surabaya City Hall photos. Flight previews use an arrival airport photo when available. Hotel previews use a property exterior where available or a labeled example room photo for demo listings. Keep the mobile hero compact enough to reach search quickly. If a catalog has no entries, use “No upcoming flights are listed right now” or “No hotels are listed right now” in its section. Hide unavailable destination shortcuts.
+When the activity catalog ships, add a “Things to do” section after the hotel preview. Show published activity cards with destination and category, and link “View all activities” to the catalog.
+
+**Images and states.** Use Uluwatu's coastline as the current hero, with its location caption. For the destination tiles, use the licensed Jatiluwih terraces, downtown Jakarta skyline, Losari waterfront and Surabaya City Hall photos. Flight previews show arrival destinations. Hotel previews use a property exterior where available or a labeled example room photo for demo listings. Keep the mobile hero compact enough to reach search quickly. If a catalog has no entries, use “No upcoming flights are listed right now” or “No hotels are listed right now” in its section. Hide unavailable destination shortcuts.
 
 ### Flight results /flights
 
@@ -158,6 +163,20 @@ Flight and hotel listings display the visible range, matching total and a choice
 **Filters and cards.** Accept destination, check-in/out, guests and rooms. Browse by destination before entering dates. Offer price, amenity and room-type filters and sort by price or property name when dates and results support them. Use a landscape card photo, property name, location and a short list of recorded property amenities. Keep “View hotel” visible. Add “View rooms” for dated offers and jump to the room list. In browse mode, show a starting per-room nightly price based on available inventory in the next 30 local nights, or prompt for dates when unavailable. On dated cards pair the lowest nightly rate per room with the full stay total for the requested room count. Show the review source and count when a rating is displayed.
 
 **States and return.** Checkout must be after check-in and availability must cover every night and the whole party. Use “No rooms match your stay” with Change dates or Clear filters. Distinguish a service error from a valid search that found no results. Restore location, dates, sort, filters, pagination and the originating property on return.
+
+### Activities /activities
+
+Use a photo-led card grid under the shared marketplace heading and a compact filter form. Cards show category, destination, experience format and the lowest available adult rate. The detail page pairs one licensed venue photo with package comparison, then lists each published slot with local times, attendee pricing and an explicit availability status.
+
+**Section order.** Things to do → destination, date and party controls → category filters → activity cards → pagination. Browse the published catalog before selecting dates. Show a licensed venue or experience image, activity name, destination, type, duration or visit window, and the “View activity” action. Label demos and illustrations. Show dated availability and the price basis only when backed by the selected date and party.
+
+**Actions and states.** Filter by supported destination, category and date. Open a detail page with date and party context. From a trip, prefill its destination and applicable dates, then return to the originating day after selecting an activity. Use “No activities match your dates” with Change dates and Clear filters. Preserve filters and originating card on Back.
+
+### Activity detail /activities/[id]
+
+**Section order.** Activity name and location → gallery and highlights → packages and dates → what's included → meeting point and visit instructions → restrictions and cancellation → price summary. Lead with the venue or experience and use genuine or clearly labeled illustrative photographs of the experience and meeting area. Show package name, duration, visit date or time slot and timezone, eligibility, attendee quantities, operating hours or meeting time, inclusions/exclusions, exchange instructions and cancellation terms when recorded.
+
+**Actions and states.** “Choose date and time” leads to available slots. A fixed-date admission ticket shows the valid visit window and any planned time as a separate itinerary fact. A timed package shows the reserved slot and arrival instructions. Show per-participant rates where relevant and the party total. “Add to itinerary” revalidates the chosen package and capacity and opens the owned draft picker or returns to the selected day. Guests resume after sign-in. Use “This time is sold out” and offer other verified slots. Keep unavailable slots, eligibility errors and service failures distinguishable.
 
 ### Offer detail /offers/[id]
 
@@ -183,37 +202,43 @@ Label the facilities inside each room card as **Room amenities**. In **Hotel fac
 
 **Photos and facts.** Use one lead photo of the bed or room layout, followed by available views of the bathroom, seating area, balcony or accessible features. Use open-license photo references with source credits where supplier photos are unavailable. Show description, max guests per room, bed setup, area in m², view and facilities from records. Group bedroom, bathroom and accessibility facts when suppliers provide enough detail. A property pool or restaurant remains a property facility.
 
-**Availability and price.** Preserve check-in, check-out, guests and room count on entry and return. Show “Choose dates for rates” when undated. After verification, show the lowest per-room nightly rate, total for the full stay, and the selected plan's terms. Breakfast inclusion, cancellation deadline with timezone, taxes/fees and payment timing depend on structured rate or checkout data. Keep these beside the price when present. Enable “Select” only for an available rate. If sold out or over capacity, retain photos and room facts and let travelers edit their stay dates and party.
+**Availability and price.** Preserve check-in, check-out, guests and room count on entry and return. Show “Choose dates for rates” when undated. After verification, show the lowest per-room nightly rate, total for the full stay, nightly breakdown if supplied, and the selected plan's terms. Breakfast inclusion, cancellation deadline with timezone, taxes/fees and payment timing depend on structured rate or checkout data. Keep these beside the price when present. Enable “Select room” only for an available rate. If sold out or over capacity, retain photos and room facts and let travelers edit their stay dates and party.
 
 **Room rates.** Show available packages such as Room only, With breakfast and Flexible under the same room. List breakfast, refund eligibility, date changes and included services for each package. Before dates, show the inclusions and one prompt to check rates per room. With dates, show each package's price per room per night, full stay total and its own selection. Use a compact Rate conditions disclosure above the price for supplier deadlines and fees. The disclosure expands below its heading and keeps the headings aligned across the row. If policies differ during the stay, group them by date inside the disclosure. [Traveloka room selection](https://pbs.cnt.traveloka.com/flight/pdf-en-c.pdf#page=46) · [tiket.com rate plans](https://tix.tiket.com/help-center/harga-ketersediaan/atur-rate-plan) · [Agoda rate plans](https://partnerhub.agoda.com/how-can-i-manage-my-rate-plans/)
 
-### Authentication /login and /register
-**Layout and components:** Email/password forms, show password control, inline validation, demo-account guidance without exposing secrets.
+### Sign in /login
 
-**Buttons and actions:** Sign in; Create account; Switch form; return to safe internal path after success.
+**Section order.** Sign in heading → email and password → Sign in → Create an account. Use password visibility with an accessible state and standard autocomplete. If arriving from an offer or a draft, a short line such as “Sign in to continue to your trip” explains why authentication is required. Use a compact form with no promotional imagery.
 
-**Validation and states:** Generic invalid credential error; duplicate email handled safely; no self-assigned partner/admin role.
+**Actions and states.** Offer a safe return and preserve the selected offer and search context after success. On failure keep the email and show “Check your email and password and try again.” During submission show pending state. An expired session returns here with a clear message and safe return path. Password reset is phase-gated by its backend flow.
+
+### Create account /register
+
+**Section order.** Create your account heading → required name, email and password → password requirements → Create account → Sign in. Use one concise explanation of what an account enables. Show requirements inline before submission and keep any account-relevant terms adjacent to the action. Use the same form layout as Sign in.
+
+**Actions and states.** Create customer accounts through server validation. Handle duplicate email safely without revealing account state. On success follow the existing sign-in handoff with the validated return context. Keep partner and admin invitations out of public registration. Show field-level errors and retain safe values.
 
 ### Account /account
-**Layout and components:** Own profile and workspace memberships; minimal display name/email.
 
-**Buttons and actions:** Save supported profile fields; Switch workspace if authorized; Sign out.
+**Section order.** Profile → Workspace access when authorized → Session. Show display name, current email and authorized roles or tenant memberships. Use a simple form and a distinct Sign out control. Keep identity and permissions visually separate and avoid decorative photos.
 
-**Validation and states:** No password reset or email change UI until backend support exists; session expiry returns to login.
+**Actions and states.** Save supported fields with inline confirmation such as “Profile updated.” Make clear which fields can be edited. Email and password changes require their own backend flows. Offer workspace switching only for authorized memberships. Handle expired sessions through sign-in and avoid exposing fields of another account.
 
 ### Trips /trips
-**Layout and components:** Draft cards with name, route, dates, item count, updated time and estimated total.
 
-**Buttons and actions:** New trip; Open; Rename; Delete draft with confirmation.
+**Section order.** My trips and New trip → own draft cards or rows → pagination if available. Show name, route or destination, trip dates, item count, updated time and estimated total when recorded. Use dates or a compact route label to distinguish trips. Use an optional destination thumbnail only when it is already known.
 
-**Validation and states:** Empty state links to search; deleting draft never cancels a booking; conflict refresh.
+**Actions and states.** Open, rename and delete an owned draft. The delete confirmation names the trip and explains that it removes the editable draft. “No trips yet” links to Flights and Hotels. On revision conflict preserve safe input and offer “Reload trip.” Direct users to My bookings when looking for a confirmed reservation and that route is enabled.
 
 ### Trip editor /trips/[id]
-**Layout and components:** Editable trip title, traveler count, selected flight/hotel cards, timeline, conflict panel and sticky itemized estimate.
 
-**Buttons and actions:** Add flight/hotel; Replace; Remove; Save; Review checkout; Open planner in phase 4.
+**Section order.** Trip name and traveler count → timeline by local travel date → conflicts near affected items → itemized estimate and checkout action. Each item card shows route or property, relevant date/time, fare or room, quantity and server estimate. Use compact imagery only if it improves recognition. Keep the estimate in a side column on desktop and after the timeline on mobile.
 
-**Validation and states:** Every material edit increments revision and invalidates quote/approval; stale revision offers reload, not silent overwrite; incomplete draft can save but not checkout.
+**Actions and states.** Add flight/hotel, replace or remove an item, save edits, and open the planner when Phase 4 is available. Check schedule, traveler count and occupancy after edits. Preserve edit context during replacement. Use copy such as “This draft has an estimated total” and “Choose a return flight to continue” when applicable. An incomplete draft remains editable. Review checkout is phase-gated and requires a valid draft. Material changes advance the revision and invalidate the previous quote and approval. A stale revision requires a refresh before retry.
+
+In the Activities extension, group the timeline by destination day and label local times, hotel check-in/out and overnight flight arrivals. Each activity row shows title, time or visit window, duration, meeting point, participants and estimate. Use “Add an activity,” “Change time” for supported options and “Remove activity.” Show conflicts beside the item with a concrete next step, such as “This tour starts before your flight arrives. Choose a later time.” Transfers with unverified duration need review. Use the same day layout on the mobile scroll and in planner proposals.
+
+Use the existing trip revision when adding or replacing a slot. Fixed-date admission can store an optional planned local visit time. A timed experience occupies its published meeting-to-finish interval. Display planning conflicts before committing a draft edit and keep the previous itinerary when the edit fails.
 
 ### Checkout /trips/[id]/checkout
 
@@ -221,105 +246,125 @@ Label the facilities inside each room card as **Room amenities**. In **Hotel fac
 
 **Actions and states.** Edit trip, review terms, refresh quote, approve and view booking status. Name the action and displayed total at approval. For expiry use “This quote expired. Refresh it to review the latest total.” When an amount or item changes, show what changed and request fresh approval. Use a stable checkout operation key for submissions and retries of that operation. While processing show “Checking your booking status” and look up the existing booking after a timeout. Collect only fictional traveler and contact data and keep private inputs out of the URL.
 
+For combined bookings, group the quote by Flights, Hotels and Activities within one review. Show activity package, local date/slot, participant quantity and category, line total and cancellation terms. When an activity becomes unavailable, identify it and offer “Edit itinerary” before a new quote.
+
 ### Bookings /bookings
-**Layout and components:** Tabs All, Upcoming, Past, Cancelled; status, dates, reference, amount; cursor pagination.
 
-**Buttons and actions:** Filter; View booking; Load more; Start new trip.
+**Section order.** My bookings → All, Upcoming, Past and Cancelled tabs → booking cards or rows → Load more. Show reference, product/destination, travel dates, booking state and recorded amount. Keep pending and recovery records visible where the user can find them from All and applicable trip dates. A compact product icon or known destination image is sufficient.
 
-**Validation and states:** Pending and recovery cases remain visible; empty state links to search.
+**Actions and states.** View booking, filter, load another page and start a new trip. Use “No bookings yet” for a new account and “No bookings in this view” when a tab is empty. Keep the selected tab and pagination on return. Price labels reflect the confirmed payment record or show pending where the result is unknown.
 
 ### Booking detail /bookings/[id]
-**Layout and components:** Reference, booking/payment/refund status, item timeline, travelers, amount, policy and simulated voucher when eligible.
 
-**Buttons and actions:** Refresh status; Download voucher when generated; Review cancellation; Confirm cancellation with refund amount; Back to bookings.
+**Section order.** Reference and booking status → next step → itinerary and travelers → payment/refund summary → voucher or ticket section → cancellation terms and eligible actions → status timeline. Show local flight times and stay dates, the safe booking reference, amount/currency, and recorded timestamps. Use text status and aligned amounts as the visual focus. Label downloadable artifacts “Simulated voucher” or “Simulated ticket” when issued.
 
-**Validation and states:** Poll pending states with bounded backoff; stop on terminal state; no voucher before confirmed and captured; unknown refund shown pending; no cancellation button when ineligible.
+**Actions and states.** Refresh status, Back to bookings, download issued document, and review cancellation when eligible. Confirmation and documents require verified capture and confirmed inventory. Explain when a confirmed booking's document is still being generated. For eligible cancellation, show the applicable policy, fee and refund amount before confirmation. “Your payment is still being checked” and “Refund pending” belong to the matching states. Poll pending states with bounded backoff and stop when terminal. Keep an unresolved payment or refund separate from booking status and show an actionable recovery step.
 
 In Phase 2, the cancellation review covers the whole booking when every selected fare and room night permits an automatic full refund. The quote expires at the earliest applicable policy cutoff or after five minutes. The booking stays pending until the simulator verifies the refund and the service releases inventory.
 
+In a combined booking, each activity item shows date/slot, meeting point, how to redeem and its own simulated voucher when issued. The cancellation review identifies the affected flight, hotel and activity items and their fees or refund amounts.
+
 ### AI planner /planner
-**Layout and components:** Conversation list if persistence implemented, chat, structured preference summary, tool progress, proposal cards and editable trip preview.
 
-**Buttons and actions:** New conversation; Send; Stop planning; Edit preferences; Compare alternatives; Apply proposal to draft; Review checkout; Retry failed search.
+The planner uses a conversation workspace with editable trip preferences alongside it on desktop and directly below the composer on mobile. A search covers round-trip flights and a stay. Compare up to three options using the same outbound, stay, return and total rows. Applying an option opens a draft confirmation with links to edit the trip and review checkout. Keep the active conversation in memory and leave checkout approval in the existing review flow.
 
-**Validation and states:** Stop does not cancel submitted booking; no automatic purchase; show infeasible constraints and ask approval before relaxing; AI outage links to manual search.
+**Section order.** Conversation and message composer → editable preferences → progress → grounded proposal with alternatives → draft preview. Show origin, destinations, dates, party and budget as confirmed or missing. Proposal cards show route, schedule, stay dates, actual available offers, estimate, and a concise reason for each alternative. Use the same offer thumbnails where available. Keep row comparisons readable as stacked cards on narrow screens.
+
+**Actions and states.** Start a conversation, Send, Stop planning, Edit preferences, Compare alternatives, Apply to draft, Retry search and Review checkout. Show history only if persistence is implemented. Use safe progress text such as “Checking flights and stays” and ask for approval before relaxing hard constraints. Show stale inventory or infeasible constraints explicitly. Stop applies to planning and the shared checkout owns transaction approval. Link to manual search if the planner is unavailable. Never display internal tool payloads or unsupported claims.
+
+In the Activities extension, ask for interests, pace and participant needs when relevant. Show “Checking flights, stays and activities” and then an editable itinerary by day, with estimated subtotal per product type. Mark suggestions with “Add to day” or “Compare time slots.” Show schedule and price effects before replacing an item. Once applied, the same draft is available in My trips, where the customer can continue editing or open shared checkout. Use the same activity details and licensed thumbnails as the manual catalog.
+
+Make the first activity search explicit with a date, category preference and number of children in the party. Compare the available slot and estimated activity total alongside the flights and stay. Flag airport-to-venue timing when it cannot be verified, and ask travelers to check their hotel-to-venue route before applying a proposal.
 
 ### Partner overview /partner
-**Layout and components:** Tenant identity, own published offers, upcoming reservations, low availability and recent changes.
 
-**Buttons and actions:** Manage catalog; Open calendar; View reservations; Switch authorized tenant.
+**Section order.** Active tenant and role → current published offers → low availability and upcoming reservations → recent catalog changes. Use actual records, with each count linked to its filtered view when present. Use compact tables and a timestamp where freshness matters. The tenant workspace reached through a switch uses the same layout.
 
-**Validation and states:** No global revenue or other tenant data; metrics derived from actual records.
+**Actions and states.** Manage catalog, Open calendar, View reservations when available and Switch workspace for authorized memberships. Keep the tenant visible near changes on desktop and mobile. “No upcoming reservations” is an empty state. Missing or inaccessible data has its own feedback. This workspace uses operational visuals and tenant-scoped records.
 
 ### Partner catalog /partner/catalog
-**Layout and components:** Searchable own offers table with type, status, dates and last update.
 
-**Buttons and actions:** Create offer; Edit; Publish; Archive with confirmation; Filter.
+**Section order.** Catalog and Create offer → search and state/status filters → offers table → empty state or pagination. Rows show own offer name, flight or property type, route or destination, next date where known, status and last update. Keep Draft, Published and Archived labels explicit. One compact property thumbnail is optional if it helps identify rows.
 
-**Validation and states:** Archive removes future discovery only; confirmed records preserved; invalid offers cannot publish.
+**Actions and states.** Create offer, Edit, Filter, Publish valid drafts and Archive with confirmation. Archive copy explains removal from future discovery and preservation of existing reservations. Show validation failures by field and keep filters on return. A tenant with no records sees “Create your first offer” with a working Create action.
 
-### Partner create/edit /partner/catalog/new and /partner/catalog/[id]
-**Layout and components:** Airline form: airports, local schedule/timezones, fare classes, capacity; hotel form: property, room type, occupancy, amenities and rate plan.
+### Partner create offer /partner/catalog/new
 
-**Buttons and actions:** Save draft; Validate; Publish; Cancel; Archive existing offer.
+**Section order.** Create offer → offer type for the active tenant → identity and location → inventory and pricing → optional presentation fields → validation. An airline enters route, airport-local schedule and timezone, fare class, capacity, price and terms. A hotel enters property, destination, timezone, room type, occupancy, room-night date range, nightly rate and terms. Room description, bedding, area, view, amenities and licensed photos belong to the room when the partner write contract supports them.
 
-**Validation and states:** Reject invalid time order, occupancy, capacity and negative prices; version conflicts reload; warn unsaved changes.
+**Actions and states.** Save draft, Validate, Publish when eligible and Cancel. Focus the first invalid field and show a concise issues list if several sections need edits. Preserve safe entries after errors and warn before leaving unsaved changes. Preview approved photo uploads if media management is in scope. Display amount and date basis on fields.
+
+### Partner edit offer /partner/catalog/[id]
+
+**Section order.** Offer identity and status → editable fields → validation and availability links → save and publish actions → archive action. Use the same field order as creation and show the last update. When media editing exists, show asset labels and credits and distinguish main image from room images.
+
+**Actions and states.** Save draft or supported edits, validate, publish, archive when eligible and return to catalog. Follow publication and version rules. Explain “This offer changed after you opened it” and provide Reload offer on conflict. Published reservations retain their confirmed terms. Surface unsupported edits as read-only data.
 
 ### Partner availability /partner/availability
-**Layout and components:** Flight date/fare rows or hotel room-night calendar; capacity, held, sold, available and version.
 
-**Buttons and actions:** Previous/next date; Select row; Edit capacity; Save; Cancel.
+**Section order.** Tenant and timezone → selected property or flight and date window → inventory grid → selected row editor. Hotels use local room-night dates, flights use departure dates grouped by fare. Show capacity, held, sold, available and last-updated/version information where needed. On mobile allow an accessible scrollable compact calendar or date-row list.
 
-**Validation and states:** Reject capacity below held+sold; stale version refresh; show property local dates; bulk editing deferred.
+**Actions and states.** Previous/next date window, select row, Edit capacity, Save and Cancel. Indicate the minimum allowed capacity as held plus sold and validate it on save. Keep current time and dates visible. Stale values require refresh before applying changes. Explain when there are no inventory rows for the selected date. Keep bulk edits phase-gated.
 
 ### Partner rates /partner/rates
-**Layout and components:** Own fare/rate plans, effective dates, price and cancellation terms.
 
-**Buttons and actions:** Create/edit rate; Save; Archive future rate; Filter.
+**Section order.** Tenant → offer/fare or room filters → rate schedule → rate editor and history. Show associated room or cabin, effective local date range, status, integer IDR amount per applicable unit and terms. Show exclusive end dates with a clear field label. Use compact table rows and visible version feedback.
 
-**Validation and states:** Integer IDR; no retroactive change to confirmed quote; validate effective date overlap.
+**Actions and states.** Create or edit rate, Save, Archive a future rate and Filter. Detect overlaps for the same room or fare and point to the conflicting date range. Reject invalid currency amounts and date ranges. An edit applies to eligible future pricing and preserves confirmed records. Keep rate terms visible at review.
 
-### Partner reservations /partner/reservations and /partner/reservations/[id]
-**Layout and components:** Own fulfillment items, dates, quantity, status and minimal traveler details.
+### Partner reservations /partner/reservations
 
-**Buttons and actions:** Filter; Open detail; Refresh; Back.
+**Section order.** Reservations → date, status and own offer filters → fulfillment table → pagination. Rows show safe reservation reference, owned item, local travel or stay dates, quantity and fulfillment status. Sort around the next fulfillment date where supported. Hide customer payment and other suppliers' records.
 
-**Validation and states:** Read-only in MVP; no unilateral cancellation or payment controls.
+**Actions and states.** Open detail, Filter and Refresh. Keep current filters on return. “No reservations match this period” offers changing dates. Read-only MVP actions remain easy to find on mobile, and temporary service failures preserve the selected period.
+
+### Partner reservation detail /partner/reservations/[id]
+
+**Section order.** Back to reservations → owned item and fulfillment state → schedule or stay and quantity → minimum traveler data needed → relevant status history. Use a compact detail list and actual timestamps. Show local times or dates and an internal safe reference without provider credentials.
+
+**Actions and states.** Refresh, return to the filtered list, and copy a safe reference where useful. The MVP detail is read-only. Handle inaccessible items without revealing another tenant's data. If an item changes, show the latest recorded state and time.
 
 ### Admin overview /admin
-**Layout and components:** Counts of pending/recovery bookings, unknown payments, unresolved cases and recent incidents.
 
-**Buttons and actions:** Open bookings; Open reconciliation queue; Open audit; Open incidents.
+**Section order.** Operations heading → pending/recovery bookings and unknown payments → open reconciliation cases → recent incidents. Use measured counts linked to prefiltered queues and a time window or updated timestamp where meaningful. Keep tables compact and use simple status visuals.
 
-**Validation and states:** Counts reflect actual data; no fabricated SLA or charts.
+**Actions and states.** Open Bookings, Reconciliation, Audit or Incidents when permitted. Distinguish zero from an unavailable metric using “Data unavailable” with retry. Keep access scoped and prioritize records requiring attention over decorative charts.
 
-### Admin bookings /admin/bookings and /admin/bookings/[id]
-**Layout and components:** Filter by reference/status/date; detail with state history, inventory holds, payment attempts and request IDs.
+### Admin bookings /admin/bookings
 
-**Buttons and actions:** Search; Open detail; Refresh; Open linked recovery case.
+**Section order.** Booking lookup → reference, status and date filters → paginated results. Show safe reference, booking and payment state, updated time and linked recovery indicator where relevant. Mask customer identifiers by default and keep state columns aligned.
 
-**Validation and states:** Mask unnecessary PII; no direct state edit or force-confirm button.
+**Actions and states.** Search, Filter, Clear filters, Load more and Open booking. Restore filters on return. Use separate “No matching bookings” and “Could not load bookings” states. Show only fields authorized for the operator's support scope.
 
-### Admin reconciliation /admin/reconciliation and /admin/reconciliation/[id]
-**Layout and components:** Queue with age, reason, status and attempts; case detail with provider evidence and allowed recovery operation.
+### Admin booking detail /admin/bookings/[id]
 
-**Buttons and actions:** Filter; Inspect; Refresh provider status; Retry eligible reconciliation with reason and confirmation.
+**Section order.** Booking reference and current states → item and hold summary → payment attempts → ordered state history → linked reconciliation case. Show timestamps, status transitions, safe correlation IDs and sanitized outcomes. Keep sensitive traveler information redacted unless the operator has explicit permission and a support need.
 
-**Validation and states:** Stable operation key; no blind capture/refund; disable while in progress; record audit; show unresolved outcome honestly.
+**Actions and states.** Refresh and open an authorized linked case. If payment and local state disagree, show the discrepancy and link to reconciliation. Read-only state information stays separate from recovery operations. Preserve a valid Back to bookings path with filters.
+
+### Admin reconciliation /admin/reconciliation
+
+**Section order.** Recovery queue heading → status, age and reason filters → prioritized cases → pagination. Rows show safe case/booking reference, age, reason, current outcome, attempts and last checked time. Use status text for unresolved, pending or resolved records.
+
+**Actions and states.** Filter, Refresh and Inspect case. Explain an empty unresolved queue and preserve filters while reloading. Keep missing provider evidence distinct from a verified resolution. Include counts only when the service returns them.
+
+### Admin reconciliation detail /admin/reconciliation/[id]
+
+**Section order.** Case identity and current state → local record versus provider evidence → previous attempts → eligible recovery operation → audit and outcome. Show safe correlation IDs, timestamps and masked evidence. Put the action beside its documented effect and eligibility.
+
+**Actions and states.** Refresh provider status and retry eligible reconciliation with reason and explicit confirmation. Show “Retry in progress” and use the same operation key for the logical retry. Persist the audit trail and refresh the evidence before displaying resolution. When uncertain, show “Outcome unresolved” and the allowed next check. Capture or refund actions depend on verified provider evidence and the recovery contract.
 
 ### Admin audit /admin/audit
-**Layout and components:** Read-only paginated events with actor, action, resource, outcome, timestamp and correlation ID.
 
-**Buttons and actions:** Filter; Open event details; Copy request ID.
+**Section order.** Audit events → actor, action, resource, outcome and date filters → paginated event table → expandable event detail. Show actual timestamp and timezone label, safe actor/resource identifiers, outcome and correlation ID. Keep detailed evidence behind an explicit open action.
 
-**Validation and states:** Redact secrets and sensitive payloads; no edit/delete.
+**Actions and states.** Filter, Open event details and Copy request ID. Show “Request ID copied” as noncritical feedback. Redact sensitive and secret values across the table and detail. Read-only audit events retain their original records and order.
 
 ### Admin incidents /admin/incidents
-**Layout and components:** Failed workflows and recovery cases grouped by reason and age.
 
-**Buttons and actions:** Filter; Open linked case; Refresh.
+**Section order.** Incidents → filters → failed workflows and recovery cases grouped by reason and age → linked case. Show first seen and last updated, workflow scope, current state and safe correlation ID. Use text status and timestamps rather than a generic incident graph.
 
-**Validation and states:** No incident resolution without verified recovery; no arbitrary infrastructure actions.
+**Actions and states.** Filter, Refresh and Open linked case. Show “No unresolved incidents” only when the query succeeds. Uncertain cases stay open until recovery is verified. When records are delayed or inaccessible, display the actual service state instead of implying resolution.
 
 ## Cross-page interaction flows
 ```mermaid
@@ -335,6 +380,7 @@ flowchart TD
 Partner flow: sign in -> authorized workspace -> create draft offer -> validate -> publish -> search visibility -> update capacity/rate -> inspect own reservations. Version conflict returns to fresh calendar; existing bookings remain unchanged.
 Admin flow: sign in -> recovery queue -> inspect booking and provider evidence -> select permitted retry -> confirm reason -> audit -> refresh case; unresolved cases remain open.
 AI flow: planner -> clarify -> search -> solve -> compare -> apply draft -> shared quote review -> explicit approval -> shared checkout -> booking status. Manual edits invalidate old proposal quote. No AI-only transaction path.
+The Activities extension adds activity catalog and slot selection as another entry to the same owned trip draft. The day-by-day itinerary remains accessible from My trips after a planner conversation. Confirmed flight, hotel and activity documents live in the same booking detail.
 
 ## Shared component contracts
 | Component | Behavior |

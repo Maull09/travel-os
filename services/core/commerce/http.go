@@ -40,6 +40,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, config Config) *Service {
 	mux.HandleFunc("GET /api/v1/bookings/operation", s.customer(s.getBookingOperation))
 	mux.HandleFunc("GET /api/v1/bookings/{id}", s.customer(s.getBooking))
 	mux.HandleFunc("GET /api/v1/bookings/{id}/voucher", s.customer(s.voucher))
+	mux.HandleFunc("GET /api/v1/bookings/{id}/vouchers/{item}", s.customer(s.voucher))
 	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellation-quote", s.customer(s.cancellationQuote))
 	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellations", s.customer(s.cancelBooking))
 	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellation-approvals", s.customer(s.approveCancellation))

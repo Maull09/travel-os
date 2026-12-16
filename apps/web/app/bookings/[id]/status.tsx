@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { displayDate, money } from "../../marketplace";
+import { displayDate, localTime, money } from "../../marketplace";
 import { activeBooking, bookingPath, statusLabel, type Booking } from "../data";
 
 export function BookingStatus({initial}:{initial:Booking}) {
   const [booking,setBooking] = useState(initial);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
-  const [refund,setRefund] = useState<{id:string;refundIDR:number;expiresAt:string;policyCutoffAt:string}>();
+  const [refund,setRefund] = useState<{id:string;refundIDR:number;expiresAt:string;policyCutoffAt:string;
+    lines:{itemId:string;name:string;terms:string;feeIDR:number;refundIDR:number}[]}>();
   const path = `/api/v1${bookingPath(initial.id)}`;
   const active = activeBooking(booking);
+  const vouchersReady = booking.status==="confirmed" && booking.holdStatus==="sold" && booking.paymentStatus==="capture:succeeded";
   useEffect(()=>{
     if (!active) return;
     const controller = new AbortController();
@@ -63,7 +65,10 @@ export function BookingStatus({initial}:{initial:Booking}) {
   return <div className="checkout-layout">
     <div className="checkout-main">
       <section className="detail-panel"><h2>Itinerary</h2><ul className="checkout-line-list">{booking.lines.map(line=><li key={line.itemId}>
-        <h3>{line.name}</h3><p>{displayDate(line.starts)} to {displayDate(line.ends)}</p><strong>{money.format(line.totalIDR)}</strong>
+        <h3>{line.name}</h3><p>{displayDate(line.starts)}{line.starts!==line.ends&&` to ${displayDate(line.ends)}`}</p>
+        {line.activity&&<p>{localTime(line.activity.meetingAt??line.activity.startsAt,line.activity.timezone)} · {line.activity.venue}</p>}
+        <strong>{money.format(line.totalIDR)}</strong>
+        {vouchersReady&&line.kind==="activity"&&<p><a className="market-button" href={`${path}/vouchers/${line.itemId}`}>Download activity voucher</a></p>}
       </li>)}</ul></section>
       <section className="detail-panel"><h2>Timeline</h2><ol>{booking.timeline.map((event,index)=><li key={index}>
         {statusLabel(event.status)} · <time dateTime={event.at}>{new Date(event.at).toLocaleString("en-GB",{timeZone:"Asia/Jakarta"})} WIB</time>
@@ -78,14 +83,18 @@ export function BookingStatus({initial}:{initial:Booking}) {
       {booking.status==="cancel_pending" && <p>{booking.paymentStatus==="refund:unknown" ? "Checking the refund status." : "Refund pending."}</p>}
       <div className="checkout-amount"><span>Total</span><strong>{money.format(booking.totalIDR)}</strong></div>
       <button type="button" className="market-button secondary-button" disabled={busy} onClick={refresh}>{busy ? "Refreshing…" : "Refresh status"}</button>
-      {booking.status==="confirmed" && booking.holdStatus==="sold" && booking.paymentStatus==="capture:succeeded" &&
+      {vouchersReady &&
         <a className="market-button" href={`${path}/voucher`}>Download voucher</a>}
       {booking.cancellationEligible && !refund && <button className="market-button secondary-button" type="button" disabled={busy} onClick={()=>cancel(false)}>Review cancellation</button>}
       {booking.cancellationEligible && refund && <section aria-label="Cancellation review">
         <h3>Cancellation review</h3>
-        <p>This cancels every item in the booking. Cancellation fee {money.format(0)}.</p>
+        <p>This cancels every item in the booking.</p>
+        <ul>{refund.lines?.map(line=><li key={line.itemId}>
+          <strong>{line.name}</strong><p>{line.terms}</p>
+          <p>Fee {money.format(line.feeIDR)} · Refund {money.format(line.refundIDR)}</p>
+        </li>)}</ul>
         <p>Refund {money.format(refund.refundIDR)} to your original payment method.</p>
-        <p>Free cancellation until <time dateTime={refund.policyCutoffAt}>{new Date(refund.policyCutoffAt).toLocaleString()}</time></p>
+        <p>Cancellation available until <time dateTime={refund.policyCutoffAt}>{new Date(refund.policyCutoffAt).toLocaleString()}</time></p>
         <p>Valid until <time dateTime={refund.expiresAt}>{new Date(refund.expiresAt).toLocaleTimeString()}</time></p>
         <button className="market-button" type="button" disabled={busy} onClick={()=>cancel(true)}>Confirm cancellation</button>
         <button className="market-button secondary-button" type="button" disabled={busy} onClick={()=>setRefund(undefined)}>Keep booking</button>
