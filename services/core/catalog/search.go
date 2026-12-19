@@ -243,11 +243,14 @@ type hotelResult struct {
 	SampleReviews  json.RawMessage `json:"sampleReviews,omitempty"`
 	RateOptions    []rateOption    `json:"rateOptions,omitempty"`
 	RateOptionName string          `json:"rateOptionName,omitempty"`
+	CheckInTime    string          `json:"checkInTime,omitempty"`
+	CheckOutTime   string          `json:"checkOutTime,omitempty"`
 }
 
 const hotelStayColumns = `SELECT p.id,t.id,p.name,p.address,p.destination,p.timezone,to_json(p.amenities),
 	t.name,t.occupancy,min(COALESCE(rate.price_idr,r.price_idr)),sum(COALESCE(rate.price_idr,r.price_idr)) * $3::bigint,
-	min(n.capacity-n.held-n.sold),string_agg(DISTINCT COALESCE(rate.terms,r.terms), ' · ' ORDER BY COALESCE(rate.terms,r.terms))`
+	min(n.capacity-n.held-n.sold),string_agg(DISTINCT COALESCE(rate.terms,r.terms), ' · ' ORDER BY COALESCE(rate.terms,r.terms)),
+	COALESCE(p.check_in_time::text,''),COALESCE(p.check_out_time::text,'')`
 const hotelNightRateJoin = `LEFT JOIN public.catalog_rates rate ON rate.room_type_id=t.id AND NOT rate.archived
 	AND daterange(rate.begins,rate.ends,'[)') @> n.stay_date`
 const hotelStayFrom = `
@@ -276,7 +279,7 @@ func scanHotelListing(row scanner) (hotelResult, error) {
 func readHotel(row scanner, options *json.RawMessage, includeReviews bool) (hotelResult, error) {
 	var h hotelResult
 	fields := []any{&h.ID, &h.RoomID, &h.Name, &h.Address, &h.Destination, &h.Timezone, &h.Amenities,
-		&h.Room, &h.Occupancy, &h.Price, &h.Total, &h.Available, &h.Terms}
+		&h.Room, &h.Occupancy, &h.Price, &h.Total, &h.Available, &h.Terms, &h.CheckInTime, &h.CheckOutTime}
 	if options != nil {
 		fields = append(fields, &h.NightlyRates, options)
 	}
@@ -304,7 +307,7 @@ func (s service) hotels(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "invalid_search")
 		return
 	}
-	matches := `WITH stays (id,room_id,name,address,destination,timezone,amenities,room,occupancy,nightly,total,available,terms) AS (` + hotelStay + `
+	matches := `WITH stays (id,room_id,name,address,destination,timezone,amenities,room,occupancy,nightly,total,available,terms,check_in_time,check_out_time) AS (` + hotelStay + `
 		AND p.destination=$5 AND p.amenities @> $8::text[]
 		AND ($9='' OR lower(t.name)=lower($9))` + hotelGroups + `
 		AND min(COALESCE(rate.price_idr,r.price_idr)) BETWEEN $6 AND $7) `
@@ -396,6 +399,10 @@ func (s service) offer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The property identifies its destination independently of browser-supplied input.
+	if kind != "hotel" {
+		fail(w, 404, "not_found")
+		return
+	}
 	var destination string
 	if !ok(w, s.db.QueryRowContext(r.Context(), `SELECT destination FROM public.properties WHERE id=$1`, id).Scan(&destination)) {
 		return

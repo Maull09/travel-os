@@ -1,0 +1,59 @@
+.filters {
+  display: grid;
+  gap: .8rem;
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  margin-block: 1rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--surface);
+}
+.filters label { display: grid; gap: .35rem; min-inline-size: 0; font-weight: 700; font-size: .9rem; }
+.filters input, .filters select {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 2.75rem;
+  border: 1px solid #9a8588; border-radius: .5rem; padding: .5rem; background: white; color: var(--text); font: inherit;
+}
+.filters button { align-self: end; }
+.actions { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; grid-column: 1 / -1; }
+.actions a { padding-block: .65rem; }
+.grid, .slots { list-style: none; margin: 0; padding: 0; }
+.grid, .packages { display: grid; gap: 1rem; }
+.card, .package, .meeting {
+  min-inline-size: 0; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface);
+}
+.card { display: grid; grid-template-rows: auto 1fr; overflow: hidden; scroll-margin-block-start: 1rem; }
+.cardBody { display: grid; align-content: start; grid-template-rows: auto auto auto 1fr; padding: 1rem; }
+.cardBody h3, .package h3 { margin: 0; color: var(--text); }
+.cardBody p { margin: .4rem 0; }
+.cardBody footer { align-self: end; margin-block-start: .75rem; }
+.cardBody footer strong, .slotHeader strong { color: var(--primary); }
+.meta { color: var(--muted); font-size: .88rem; }
+.thumbnail, .heroPhoto { position: relative; overflow: hidden; background: var(--champagne); }
+.thumbnail { aspect-ratio: 16 / 9; }
+.heroPhoto { aspect-ratio: 16 / 9; border-radius: .75rem; }
+.thumbnail img, .heroPhoto img { object-fit: cover; }
+.detailIntro { display: grid; align-items: start; gap: 1.25rem; margin-block-end: 2rem; }
+.detailIntro figure { margin: 0; }
+.detailIntro figcaption { color: var(--muted); font-size: .86rem; margin-block-start: .4rem; }
+.detailIntro dl { display: grid; gap: .45rem; }
+.detailIntro dt { font-weight: 700; }
+.detailIntro dd { margin: 0 0 .4rem; }
+.package, .meeting { padding: clamp(.85rem, 2vw, 1.25rem); }
+.package p, .meeting p { margin-block: .45rem; }
+.inclusions { padding-inline-start: 1.25rem; }
+.slotHeader { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .35rem; }
+.slots li { border-block-start: 1px solid var(--line); margin-block-start: .8rem; padding-block-start: .8rem; }
+.available, .unavailable { font-weight: 750; font-size: .88rem; }
+.available { color: #245b40; }
+.unavailable { color: var(--primary); }
+.meeting { margin-block-start: 1.5rem; }
+.meeting h2 { margin-block-start: 0; }
+
+@media (min-width: 35rem) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid, .packages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 51rem) {
+  .detailIntro { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .filters { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+}
+@media (min-width: 65rem) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

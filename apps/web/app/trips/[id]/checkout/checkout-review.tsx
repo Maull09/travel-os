@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { displayDate, money } from "../../../marketplace";
+import { displayDate, localTime, money } from "../../../marketplace";
 import { mutate, MutationError, mutationError } from "../../../mutation";
 
 type QuoteLine = {
-  itemId: string; kind: "airline" | "hotel"; name: string; starts: string; ends: string;
-  quantity: number; unit: "seat" | "room"; totalIDR: number; terms: string;
+  itemId: string; kind: "airline" | "hotel" | "activity"; name: string; starts: string; ends: string;
+  quantity: number; unit: "seat" | "room" | "participant"; totalIDR: number; terms: string;
   nights?: { date: string; terms: string }[];
+  activity?: { startsAt:string; endsAt:string; meetingAt?:string; timezone:string; adults:number; children:number; adultIDR:number; childIDR?:number; venue:string };
 };
 type Quote = { id: string; digest: string; expiresAt: string; totalIDR: number; lines: QuoteLine[] };
 
@@ -27,19 +28,27 @@ function checkoutError(error: unknown) {
 }
 
 function QuoteItems({ lines }: { lines: QuoteLine[] }) {
+  const groups = [["airline", "Flights"], ["hotel", "Hotels"], ["activity", "Activities"]];
   return <section className="detail-panel checkout-lines" aria-labelledby="checkout-lines-title">
     <h2 id="checkout-lines-title">Itinerary and terms</h2>
-    <ul className="checkout-line-list">
-      {lines.map((line) => {
+    {groups.filter(([kind]) => lines.some(line => line.kind === kind)).map(([kind, name]) => <section key={kind}>
+    <h3>{name}</h3><ul className="checkout-line-list">
+      {lines.filter(line => line.kind === kind).map((line) => {
         const termsVary = line.nights?.some((night) => night.terms !== line.nights?.[0].terms);
         return <li key={line.itemId}>
           <div className="checkout-line-heading">
             <div>
-              <h3>{line.name}</h3>
+              <h4>{line.name}</h4>
               <p className="detail-note">
                 {displayDate(line.starts)}{line.starts !== line.ends && ` to ${displayDate(line.ends)}`}
                 {" · "}{line.quantity} {line.unit}{line.quantity !== 1 && "s"}
               </p>
+              {line.activity && <p className="detail-note">
+                {localTime(line.activity.meetingAt ?? line.activity.startsAt, line.activity.timezone)} · {line.activity.venue}
+                <br />{line.activity.adults} adult · {money.format(line.activity.adultIDR)} each
+                {line.activity.children > 0 && line.activity.childIDR !== undefined &&
+                  ` · ${line.activity.children} child · ${money.format(line.activity.childIDR)} each`}
+              </p>}
             </div>
             <strong>{money.format(line.totalIDR)}</strong>
           </div>
@@ -48,7 +57,7 @@ function QuoteItems({ lines }: { lines: QuoteLine[] }) {
           </dl> : line.terms && <p className="checkout-line-terms">{line.terms}</p>}
         </li>;
       })}
-    </ul>
+    </ul></section>)}
   </section>;
 }
 

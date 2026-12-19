@@ -11,10 +11,11 @@ Indicative 16-24 weeks part-time for a bounded implementation, not a commitment.
 | 2 | Transaction engine | Quote, approval, atomic holds, simulated payment, cancellation; T01-T07/T10/T15 |
 | 3 | Durable workflows/events | Recovery and deduplication; T08-T09 |
 | 4 | Agent and optimizer | Grounded plan, shared checkout, T11-T13 |
+| 4 extension | Activities and day-by-day itinerary | Manual and AI-assisted combined flight, hotel and activity booking, with vouchers and cancellation, T16-T20 |
 | 5 | Search/data/ML | Measured search baseline, reproducible optional ML |
 | 6 | Infrastructure/SRE | Staging deployment, load tests, restore T14, documented results |
 
-MVP ends at phase 2. Portfolio release target: phases 0-4 plus basic container deployment, observability and tests. Activities, transport, mobile, real APIs, multi-cluster and advanced ML are stretch goals. Do not block core release on optional technologies.
+MVP ends at Phase 2. The core portfolio target covers Phases 0–4 plus basic container deployment, observability and tests. The planned Phase 4 extension has a separate combined itinerary acceptance gate. Transfers, mobile, real supplier APIs, multi-cluster and advanced ML remain later scope.
 
 ---
 
@@ -261,6 +262,7 @@ Each checkbox is an independent implementation task. Work on dependency-ready ta
 - [x] **TSK-060: MVP regression, accessibility and security gate**
   - Depends on: TSK-058, TSK-059.
   - Acceptance and verification: T01â€“T07/T10/T15; keyboard, mobile, error/empty/loading states; report actual results.
+
   - PostgreSQL regression cases T01 through T07, T10 and T15 passed. Chromium verified keyboard activation and focus, 390px layouts, and loading, error recovery and empty states. Go tests and vet, web lint, type checking and the production build passed. The production npm dependency audit reported zero vulnerabilities.
 
 ## Phase 3: Distributed workflows
@@ -290,45 +292,78 @@ Phase 3 security verification found five reachable advisories in the pinned Go 1
 
 ## Phase 4: AI engineering
 
-- [ ] **TSK-066: Scoped MCP read tools**
+- [x] **TSK-066: Scoped MCP read tools**
   - Depends on: TSK-058, TSK-059, TSK-060.
   - Acceptance and verification: Typed search/detail/availability/booking/policy tools; reject foreign IDs.
-- [ ] **TSK-067: MCP draft and quote tools**
+  - Verified with the MCP HTTP transport and PostgreSQL. Published search works, foreign booking IDs are rejected, and responses omit traveler and contact data.
+- [x] **TSK-067: MCP draft and quote tools**
   - Depends on: TSK-066.
   - Acceptance and verification: Create/update draft and calculate quote via shared API; revision checks.
-- [ ] **TSK-068: MCP approved booking/cancellation tools**
+  - PostgreSQL integration tests verified draft creation, an edit with revision advancement, stale and foreign edit rejection, and immutable quote preview pricing. The checkout approval endpoint rejected the price-only preview.
+- [x] **TSK-068: MCP approved booking/cancellation tools**
   - Depends on: TSK-067.
   - Acceptance and verification: Bound approval only; no approval creation or raw payment primitives.
-- [ ] **TSK-069: Planner preferences and clarification**
+  - PostgreSQL verified approved checkout and cancellation replay, rejection of foreign and stale approval, expiry, quote replacement, and changed cancellation keys, with one logical refund.
+- [x] **TSK-069: Planner preferences and clarification**
   - Depends on: TSK-066, TSK-067, TSK-068.
   - Acceptance and verification: Structured constraints; missing requirements clarified; bounded execution.
-- [ ] **TSK-070: Grounded search and proposal orchestration**
+- [x] **TSK-070: Grounded search and proposal orchestration**
   - Depends on: TSK-069.
   - Acceptance and verification: Only authoritative offer IDs; tool errors and budgets handled.
-- [ ] **TSK-071: Deterministic itinerary solver**
+- [x] **TSK-071: Deterministic itinerary solver**
   - Depends on: TSK-069, TSK-070.
   - Acceptance and verification: T12; hard constraints, infeasible/unknown distinction, revalidation.
-- [ ] **TSK-072: /planner shell and conversation**
+- [x] **TSK-072: /planner shell and conversation**
   - Depends on: TSK-071, TSK-063, TSK-064.
   - Acceptance and verification: New conversation, send, preference summary, responsive chat; persistence only if implemented.
-- [ ] **TSK-073: Planner progress and stop/retry**
+- [x] **TSK-073: Planner progress and stop/retry**
   - Depends on: TSK-072.
   - Acceptance and verification: Tool progress, stop planning, retry failed search; stop never cancels booking.
-- [ ] **TSK-074: Proposal cards and alternatives**
+- [x] **TSK-074: Proposal cards and alternatives**
   - Depends on: TSK-073.
   - Acceptance and verification: Compare, edit preferences, infeasible feedback; no silent constraint relaxation.
-- [ ] **TSK-075: Apply proposal and shared checkout handoff**
+- [x] **TSK-075: Apply proposal and shared checkout handoff**
   - Depends on: TSK-074.
   - Acceptance and verification: Editable draft, revalidate offers, review checkout; no automatic purchase.
-- [ ] **TSK-076: AI failure and authorization E2E**
+- [x] **TSK-076: AI failure and authorization E2E**
   - Depends on: TSK-075.
   - Acceptance and verification: T11/T13; injection blocked, stale approval rejected, manual flow works during outage.
-- [ ] **TSK-077: Versioned evaluation dataset**
+- [x] **TSK-077: Versioned evaluation dataset**
   - Depends on: TSK-072, TSK-073, TSK-074, TSK-075, TSK-076.
   - Acceptance and verification: Grounded cases, adversarial inputs, deterministic checks and reproducible fixtures.
-- [ ] **TSK-078: Evaluation runner and tracing**
+- [x] **TSK-078: Evaluation runner and tracing**
   - Depends on: TSK-077.
   - Acceptance and verification: Report actual metrics, model/config and baseline comparison.
+
+TSK-069–078 were verified with the versioned 34-case planner evaluation, focused Python workflow tests, and the seeded integration stack. The integration test exercised the shared checkout handoff, draft rollback on mismatched price or unavailable selections, stale approval rejection, and a confirmed manual booking with the planner stopped. Browser checks exercised conversation, proposal comparison and checkout at 320px and 1280px. The measured baseline and model limitations are in [AI evaluation](ai.md#evaluation).
+
+### Phase 4 extension: Activities and combined itinerary
+
+Deliver the seeded catalog and manual workflow before enabling bookable activities in planner proposals.
+
+- [x] **TSK-090: Activity catalog, packages and slot inventory**
+  - Depends on: TSK-060.
+  - Acceptance and verification: Proposed OpenAPI contract reviewed before coding. Versioned schema and demo fixtures cover fixed-date and timed experiences, IANA timezones, attendee categories, policies and packages sharing one physical capacity pool.
+- [x] **TSK-091: Activities catalog and detail pages**
+  - Depends on: TSK-090.
+  - Acceptance and verification: Browse seeded offers before selecting dates. Verify destination/category filters, licensed imagery, package inclusions, venue and meeting information, eligibility, slot and party pricing, and sold-out/retry states at mobile and desktop widths.
+- [x] **TSK-092: Activity items and day-by-day trip editor**
+  - Depends on: TSK-091, TSK-029, TSK-030.
+  - Acceptance and verification: Add, edit, replace and remove an activity in an owned draft. Preserve other selections and per-day local order. Validate attendance, timing, transfer evidence and conflicts with arrival, departure and check-in/out. T17 covers conflicting or ineligible selections.
+- [x] **TSK-093: Shared quote and combined booking for activity slots**
+  - Depends on: TSK-092, TSK-045, TSK-063.
+  - Acceptance and verification: Immutable line IDs, participant quantities, prices and policy versions; one approval, atomic holds and simulated capture. T16 and T18 cover last-slot races, rollback of flight/hotel holds and stale or changed approval.
+- [x] **TSK-094: Activity documents and eligible combined cancellation**
+  - Depends on: TSK-093, TSK-046.
+  - Acceptance and verification: Simulated voucher per confirmed activity item after verified capture, with slot, venue, validity and redemption. Show per-item policy and fee breakdown for eligible combined cancellation. T19 verifies pending outcomes and idempotent refunds.
+- [x] **TSK-095: Activity discovery and schedule validation in the AI planner**
+  - Depends on: TSK-094, TSK-076.
+  - Acceptance and verification: Scoped read tools, interests and attendee constraints, grounded alternatives, local day-by-day itinerary, explicit replacement and shared draft/checkout handoff. Cover schedule failure, missing travel-time facts and unavailable candidates.
+- [x] **TSK-096: Combined itinerary end-to-end acceptance**
+  - Depends on: TSK-094, TSK-095, TSK-078.
+  - Acceptance and verification: T16–T20 pass with seeded data. Complete the same flight, stay and activity journey manually and through the planner, inspect all documents, and verify cancellation, AI outage, races and payment recovery.
+
+T16–T20 passed on the seeded local stack. PostgreSQL tests exercised the last-slot race and rolled back related holds. Browser checks covered discovery and detail at 320px and 1280px. Integration checks booked identical selections manually and through the planner, recovered an unconfirmed capture, verified combined and activity vouchers, applied the per-item cancellation fee once, and confirmed a separate manual combined booking with the planner stopped.
 
 ## Phase 5: Optional search, data and ML
 
@@ -381,6 +416,8 @@ This index is derived from design.md. Screen readiness is tracked by the owning 
 | `/` | TSK-018 |
 | `/flights` | TSK-019 |
 | `/hotels` | TSK-020 |
+| `/activities` | TSK-091 |
+| `/activities/[id]` | TSK-091 |
 | `/offers/[id]` | TSK-021 |
 | `/offers/[id]/rooms/[roomId]` | TSK-021 |
 | `/partner/catalog` | TSK-022 |
@@ -409,4 +446,4 @@ This index is derived from design.md. Screen readiness is tracked by the owning 
 
 Record actual verification and limitations for each completed task. Do not invent dates or results. Optional experiments may be deferred explicitly; deferral is not implementation.
 
-Activities, transport, mobile, live supplier integrations, multi-currency, multi-cluster, GPU serving and advanced ML require separate scope decisions. See [roadmap](todo.md#delivery-roadmap).
+Transfers, mobile, live supplier integrations, multi-currency, multi-cluster, GPU serving and advanced ML require separate scope decisions. See [roadmap](todo.md#delivery-roadmap).

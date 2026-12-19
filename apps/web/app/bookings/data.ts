@@ -1,6 +1,7 @@
 export type Booking = {
   id: string; status: string; totalIDR: number; holdStatus: string; paymentStatus: string; holdExpiresAt: string;
-  lines: {itemId: string; name: string; starts: string; ends: string; totalIDR: number}[];
+  lines: {itemId: string; kind: string; name: string; starts: string; ends: string; totalIDR: number;
+    activity?: {venue:string;meetingAt?:string;startsAt:string;timezone:string}}[];
   timeline: {status: string; at: string}[];
   cancellationEligible?: boolean;
 };

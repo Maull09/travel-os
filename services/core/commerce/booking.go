@@ -26,6 +26,10 @@ func inventoryFor(lines []quoteLine) ([]resource, error) {
 			quantities[key{"airline", canonicalID(line.Selection.Offer), line.Selection.Cabin}] += line.Quantity
 			continue
 		}
+		if line.Kind == "activity" {
+			quantities[key{"activity", line.Activity.Slot, ""}] += line.Quantity
+			continue
+		}
 		dates := line.Selection
 		begin, err := time.Parse(localDate, dates.CheckIn)
 		if err != nil {
@@ -45,6 +49,12 @@ func inventoryFor(lines []quoteLine) ([]resource, error) {
 	}
 	slices.SortFunc(result, func(a, b resource) int {
 		if a.Kind != b.Kind {
+			if a.Kind == "activity" {
+				return 1
+			}
+			if b.Kind == "activity" {
+				return -1
+			}
 			return strings.Compare(a.Kind, b.Kind)
 		}
 		if a.ID != b.ID {
@@ -55,19 +65,26 @@ func inventoryFor(lines []quoteLine) ([]resource, error) {
 	return result, nil
 }
 
-func inventory(item resource) (table, predicate string) {
-	if item.Kind == "airline" {
-		return "public.flight_inventory", "flight_instance_id=$1 AND cabin=$2"
+func inventory(item resource) (table, predicate, version string) {
+	switch item.Kind {
+	case "airline":
+		return "public.flight_inventory", "flight_instance_id=$1 AND cabin=$2", ",version=version+1"
+	case "activity":
+		return "public.activity_slots", "id=$1 AND $2::text=''", ""
+	default:
+		return "public.room_night_inventory", "room_type_id=$1 AND stay_date=$2::date", ",version=version+1"
 	}
-	return "public.room_night_inventory", "room_type_id=$1 AND stay_date=$2::date"
 }
 
 func acquire(ctx context.Context, tx *sql.Tx, resources []resource) error {
 	// Update in a stable order so competing checkouts lock the same rows in
 	// the same order. The caller rolls back every prior update on shortage.
 	for _, item := range resources {
-		table, where := inventory(item)
-		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET held=held+$3,version=version+1 WHERE "+where+
+		table, where, version := inventory(item)
+		if item.Kind == "activity" {
+			where += " AND CASE WHEN format='scheduled' THEN meeting_at ELSE ends_at END > clock_timestamp()"
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET held=held+$3"+version+" WHERE "+where+
 			" AND capacity-held-sold >= $3", item.ID, item.Variant, item.Quantity)
 		if err != nil {
 			return err
@@ -96,8 +113,8 @@ func disposeHold(ctx context.Context, tx *sql.Tx, b reservation, convert bool) e
 		change += ",sold=sold+$3"
 	}
 	for _, item := range resources {
-		table, where := inventory(item)
-		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET "+change+",version=version+1 WHERE "+where+
+		table, where, version := inventory(item)
+		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET "+change+version+" WHERE "+where+
 			" AND held >= $3", item.ID, item.Variant, item.Quantity)
 		if err != nil {
 			return err

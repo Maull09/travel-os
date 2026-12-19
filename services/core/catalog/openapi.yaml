@@ -5,6 +5,85 @@ info:
 servers:
   - url: /api/v1
 paths:
+  /activity-slots:
+    get:
+      summary: Read available activity slot candidates for an exact party and venue-local date
+      description: Returns at most twelve same-day options. Supply package and slot together to revalidate one option.
+      parameters:
+        - {in: query, name: destination, required: true, schema: {type: string, pattern: '^[A-Z]{3}$'}}
+        - {in: query, name: date, required: true, schema: {type: string, format: date}}
+        - {in: query, name: category, schema: {type: string, enum: [nature, culture, sightseeing]}}
+        - {in: query, name: adults, schema: {type: integer, minimum: 1, maximum: 9}}
+        - {in: query, name: children, schema: {type: integer, minimum: 0, maximum: 8}}
+        - {in: query, name: package, schema: {type: string, format: uuid}}
+        - {in: query, name: slot, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Package and slot IDs, venue, UTC instants, local date and timezone, party price and a truncation indicator.
+        '422': {$ref: '#/components/responses/Invalid'}
+  /activities:
+    get:
+      summary: Browse published activities with a starting adult price
+      parameters:
+        - {in: query, name: destination, schema: {type: string, pattern: '^[A-Z]{3}$'}}
+        - {in: query, name: category, schema: {type: string, enum: [nature, culture, sightseeing]}}
+        - {$ref: '#/components/parameters/ActivityDate'}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: Activity summaries and pagination. A date filters to activities with a reservable priced slot on that local day.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, total, offset, limit]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Activity'}}
+                  nextCursor: {type: [integer, 'null']}
+                  total: {type: integer, minimum: 0}
+                  offset: {type: integer, minimum: 0}
+                  limit: {type: integer, minimum: 6, maximum: 60}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /activities/{id}:
+    get:
+      summary: Read published activity packages and optional dated party prices
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/ActivityDate'}
+        - {in: query, name: adults, schema: {type: integer, minimum: 1, maximum: 9, default: 1}}
+        - {in: query, name: children, schema: {type: integer, minimum: 0, maximum: 8, default: 0}}
+      description: The combined party limit is nine. Omit the date to read package information without slot quotes. Capacity is shared between packages offering the same slot.
+      responses:
+        '200':
+          description: Activity details and packages. Slot prices are estimates and never reserve inventory.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Activity'}
+                  - type: object
+                    required: [description, meetingPoint, operatingHours, packages]
+                    properties:
+                      description: {type: string}
+                      meetingPoint: {type: string}
+                      operatingHours: {type: string}
+                      packages:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, name, inclusions, eligibility, redemption, cancellation, policyVersion, slots]
+                          properties:
+                            id: {type: string, format: uuid}
+                            name: {type: string}
+                            inclusions: {type: array, items: {type: string}}
+                            eligibility: {type: string}
+                            redemption: {type: string}
+                            cancellation: {type: string}
+                            policyVersion: {type: integer, minimum: 1}
+                            slots: {type: array, items: {$ref: '#/components/schemas/ActivitySlot'}}
+        '404': {description: Activity missing or unpublished}
+        '422': {$ref: '#/components/responses/Invalid'}
   /destinations:
     get:
       summary: List known airports and discovery destinations
@@ -276,9 +355,51 @@ paths:
         '404': {description: Missing or foreign offer}
         '409': {description: Stale version, incompatible state or no publishable future inventory}
 components:
+  schemas:
+    Activity:
+      type: object
+      required: [id, name, destination, city, category, format, venue, timezone, imageKey]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        destination: {type: string}
+        city: {type: string}
+        category: {type: string, enum: [nature, culture, sightseeing]}
+        format: {type: string, enum: [fixed_date, scheduled]}
+        venue: {type: string}
+        timezone: {type: string}
+        imageKey: {type: string}
+        startingAdultIDR: {type: integer, minimum: 1}
+    ActivitySlot:
+      type: object
+      required: [id, visitDate, startsAt, endsAt, status, adultIDR]
+      properties:
+        id: {type: string, format: uuid, description: Shared physical capacity pool}
+        visitDate: {type: string, format: date}
+        startsAt: {type: string, format: date-time}
+        endsAt: {type: string, format: date-time}
+        meetingAt: {type: string, format: date-time}
+        status: {type: string, enum: [available, sold_out, ineligible]}
+        adultIDR: {type: integer, minimum: 1}
+        childIDR: {type: integer, minimum: 1}
+        partyTotalIDR: {type: integer, minimum: 1}
+        policyVersion: {type: integer, minimum: 1}
+        cancellation: {type: string}
+    ActivitySelection:
+      type: object
+      additionalProperties: false
+      required: [offer, package, slot, adults, children]
+      properties:
+        offer: {type: string, format: uuid}
+        package: {type: string, format: uuid}
+        slot: {type: string, format: uuid}
+        adults: {type: integer, minimum: 1, maximum: 9}
+        children: {type: integer, minimum: 0, maximum: 8}
+        plannedAt: {type: string, format: date-time, description: Optional planned visit within a fixed-date admission slot}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: travelos_session}
   parameters:
+    ActivityDate: {in: query, name: date, schema: {type: string, format: date}, description: Venue-local visit date}
     Partner: {in: path, name: partner, required: true, schema: {type: string, format: uuid}}
     Offer: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     Origin: {in: header, name: Origin, required: true, schema: {type: string, format: uri}}

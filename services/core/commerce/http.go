@@ -32,6 +32,7 @@ type Service struct {
 func RegisterRoutes(mux *http.ServeMux, db *sql.DB, config Config) *Service {
 	s := &Service{db: db, Config: config}
 	mux.HandleFunc("POST /api/v1/trips/{id}/quotes", s.customer(s.createQuote))
+	mux.HandleFunc("POST /api/v1/trips/{id}/quote-previews", s.customer(s.createQuotePreview))
 	mux.HandleFunc("GET /api/v1/quotes/{id}", s.customer(s.getQuote))
 	mux.HandleFunc("POST /api/v1/quotes/{id}/approvals", s.customer(s.approve))
 	mux.HandleFunc("POST /api/v1/bookings", s.customer(s.checkout))
@@ -39,8 +40,11 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, config Config) *Service {
 	mux.HandleFunc("GET /api/v1/bookings/operation", s.customer(s.getBookingOperation))
 	mux.HandleFunc("GET /api/v1/bookings/{id}", s.customer(s.getBooking))
 	mux.HandleFunc("GET /api/v1/bookings/{id}/voucher", s.customer(s.voucher))
+	mux.HandleFunc("GET /api/v1/bookings/{id}/vouchers/{item}", s.customer(s.voucher))
 	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellation-quote", s.customer(s.cancellationQuote))
 	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellations", s.customer(s.cancelBooking))
+	mux.HandleFunc("POST /api/v1/bookings/{id}/cancellation-approvals", s.customer(s.approveCancellation))
+	mux.HandleFunc("POST /api/v1/bookings/{id}/approved-cancellations", s.customer(s.executeApprovedCancellation))
 	mux.HandleFunc("POST /api/v1/webhooks/payment", s.webhook)
 	s.registerOperations(mux)
 	return s

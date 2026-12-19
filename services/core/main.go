@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"travelos/core/aitools"
 	"travelos/core/catalog"
 	"travelos/core/commerce"
 	"travelos/core/identity"
@@ -64,6 +65,7 @@ func run() error {
 	checkout := commerce.RegisterRoutes(router, db, commerce.Config{
 		Origin: origin, WebhookSecret: webhookSecret, QuoteTTL: quoteTTL, HoldTTL: holdTTL,
 	})
+	aitools.Register(router, db, origin)
 
 	server := &http.Server{
 		Addr:              ":8080",
@@ -121,7 +123,7 @@ func commerceTTL(name string, defaultTTL time.Duration) (time.Duration, error) {
 
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var migrated bool
-	err := db.QueryRowContext(ctx, "SELECT count(*) = 16 FROM public.schema_migrations WHERE version BETWEEN 1 AND 16").Scan(&migrated)
+	err := db.QueryRowContext(ctx, "SELECT count(*) = 18 FROM public.schema_migrations WHERE version BETWEEN 1 AND 18").Scan(&migrated)
 	if err != nil {
 		return err
 	}

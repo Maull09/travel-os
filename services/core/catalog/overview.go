@@ -54,7 +54,7 @@ func (s service) overview(w http.ResponseWriter, r *http.Request) {
 		FROM public.catalog_offers o JOIN public.partners operator ON operator.id=o.partner_id
 		LEFT JOIN public.properties p ON p.id=o.id LEFT JOIN public.flight_instances f ON f.id=o.id
 		LEFT JOIN public.airports a ON a.code=p.destination
-		WHERE o.id=$1 AND o.state='published'`, id).Scan(&item.Kind, &item.Name, &item.Location, &variants,
+		WHERE o.id=$1 AND o.kind IN ('airline','hotel') AND o.state='published'`, id).Scan(&item.Kind, &item.Name, &item.Location, &variants,
 		&item.Address, &item.City, &item.Timezone, &item.Amenities, &item.Rooms,
 		&item.Description, &item.CheckInTime, &item.CheckOutTime, &item.HouseRules, &item.ReviewSamples)
 	if err == nil {

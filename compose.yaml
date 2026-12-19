@@ -51,12 +51,25 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
+  planner:
+    build:
+      context: .
+      dockerfile: services/planner/Dockerfile
+    environment:
+      API_URL: http://api:8080
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:3000}
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      PLANNER_MODEL: ${PLANNER_MODEL:-}
+      LANGSMITH_TRACING: "false"
+
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
     environment:
       API_URL: http://api:8080
+      PLANNER_URL: http://planner:8090
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:3000}
     ports:
       - "127.0.0.1:3000:3000"
 

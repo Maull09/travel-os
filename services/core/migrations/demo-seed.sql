@@ -201,4 +201,5 @@ SELECT md5(id::text || room)::uuid,:'seed_date'::date + day,8
 FROM seed_hotels CROSS JOIN (VALUES ('Double'),('Family')) AS rooms(room)
 CROSS JOIN generate_series(0, 64) AS day
 ON CONFLICT DO NOTHING;
+\ir demo-activities.sql
 COMMIT;

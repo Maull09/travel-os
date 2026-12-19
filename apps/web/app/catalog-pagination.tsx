@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { pageSizes, searchHref, type Page, type SearchParams } from "./marketplace";
 
-type ListingPage = { path: "/flights" | "/hotels"; params: SearchParams; page: Page<unknown> };
+type ListingPage = { path: "/flights" | "/hotels" | "/activities"; params: SearchParams; page: Page<unknown> };
 const format = new Intl.NumberFormat("en");
 
 function listingLink(path: string, params: SearchParams, limit: number, cursor = 0) {

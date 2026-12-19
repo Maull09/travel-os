@@ -34,23 +34,24 @@ type nightlyRate struct {
 }
 
 type quoteLine struct {
-	ItemID      string            `json:"itemId"`
-	Kind        string            `json:"kind"`
-	Name        string            `json:"name"`
-	Selection   catalog.Selection `json:"selection"`
-	Start       string            `json:"starts"`
-	End         string            `json:"ends"`
-	Quantity    int               `json:"quantity"`
-	Unit        string            `json:"unit"`
-	Total       int64             `json:"totalIDR"`
-	Terms       string            `json:"terms"`
-	Inclusions  json.RawMessage   `json:"inclusions,omitempty"`
-	Nights      []nightlyRate     `json:"nights,omitempty"`
-	Origin      string            `json:"origin,omitempty"`
-	Destination string            `json:"destination"`
-	Departure   *time.Time        `json:"departure,omitempty"`
-	Arrival     *time.Time        `json:"arrival,omitempty"`
-	Timezone    string            `json:"timezone,omitempty"`
+	ItemID      string                    `json:"itemId"`
+	Kind        string                    `json:"kind"`
+	Name        string                    `json:"name"`
+	Selection   catalog.Selection         `json:"selection"`
+	Start       string                    `json:"starts"`
+	End         string                    `json:"ends"`
+	Quantity    int                       `json:"quantity"`
+	Unit        string                    `json:"unit"`
+	Total       int64                     `json:"totalIDR"`
+	Terms       string                    `json:"terms"`
+	Inclusions  json.RawMessage           `json:"inclusions,omitempty"`
+	Nights      []nightlyRate             `json:"nights,omitempty"`
+	Origin      string                    `json:"origin,omitempty"`
+	Destination string                    `json:"destination"`
+	Departure   *time.Time                `json:"departure,omitempty"`
+	Arrival     *time.Time                `json:"arrival,omitempty"`
+	Timezone    string                    `json:"timezone,omitempty"`
+	Activity    *catalog.ActivityEstimate `json:"activity,omitempty"`
 }
 
 type snapshot struct {
@@ -136,12 +137,15 @@ func priceTrip(ctx context.Context, tx *sql.Tx, tripID string, travelers int) ([
 		return nil, 0, invalid("empty_trip")
 	}
 	var total int64
+	estimates := make([]catalog.Estimate, 0, len(lines))
 	for i := range lines {
 		line := &lines[i]
 		offer, err := catalog.EstimateSelection(ctx, tx, line.Selection, travelers)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), errors.Is(err, catalog.ErrInvalidSelection):
 			return nil, 0, conflict("offer_unavailable")
+		case errors.Is(err, catalog.ErrActivityEligibility):
+			return nil, 0, invalid("activity_ineligible")
 		case err != nil:
 			return nil, 0, err
 		}
@@ -149,6 +153,13 @@ func priceTrip(ctx context.Context, tx *sql.Tx, tripID string, travelers int) ([
 			return nil, 0, err
 		}
 		total += line.Total
+		estimates = append(estimates, offer)
+	}
+	if err := catalog.ValidateActivitySchedule(estimates); err != nil {
+		if errors.Is(err, catalog.ErrActivitySchedule) {
+			return nil, 0, invalid("activity_schedule_conflict")
+		}
+		return nil, 0, err
 	}
 	slices.SortFunc(lines, func(a, b quoteLine) int {
 		if a.Start != b.Start {
@@ -169,6 +180,18 @@ func priceTrip(ctx context.Context, tx *sql.Tx, tripID string, travelers int) ([
 }
 
 func (line *quoteLine) price(offer catalog.Estimate, travelers int) error {
+	if offer.Kind == "activity" {
+		var activity catalog.ActivityEstimate
+		if err := json.Unmarshal(offer.Details, &activity); err != nil {
+			return err
+		}
+		line.Kind, line.Start, line.End, line.Total = offer.Kind, offer.Starts, offer.Ends, offer.Amount
+		line.Name = activity.Name + " · " + activity.PackageName
+		line.Activity = &activity
+		line.Terms, line.Destination, line.Timezone = activity.Terms, activity.Destination, activity.Timezone
+		line.Quantity, line.Unit = activity.Adults+activity.Children, "participant"
+		return nil
+	}
 	var detail struct {
 		Airline, Number, Cabin, Name, Room, RateOptionName, Origin, Destination, Timezone, Terms string
 		Departure, Arrival                                                                       *time.Time
@@ -211,7 +234,7 @@ func validateItinerary(lines []quoteLine) error {
 	for _, line := range lines {
 		if line.Kind == "airline" {
 			flights = append(flights, line)
-		} else {
+		} else if line.Kind == "hotel" {
 			hotels = append(hotels, line)
 		}
 	}
@@ -294,7 +317,31 @@ func (s *Service) createQuote(r *http.Request, tx *sql.Tx, owner string) (int, a
 			return 0, nil, invalid("invalid_travelers")
 		}
 	}
-	lines, total, err := priceTrip(ctx, tx, tripID, count)
+	pricing := snapshot{TripID: tripID, Revision: revision, Travelers: input.Travelers, ContactEmail: email}
+	return s.recordQuote(ctx, tx, owner, pricing, count)
+}
+
+func (s *Service) createQuotePreview(r *http.Request, tx *sql.Tx, owner string) (int, any, error) {
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := read(r, &input); err != nil {
+		return 0, nil, err
+	}
+	ctx := r.Context()
+	tripID := canonicalID(r.PathValue("id"))
+	revision, count, err := ownedTrip(ctx, tx, owner, tripID, false)
+	if err != nil {
+		return 0, nil, err
+	}
+	if revision != input.Revision {
+		return 0, nil, conflict("trip_conflict")
+	}
+	return s.recordQuote(ctx, tx, owner, snapshot{TripID: tripID, Revision: revision}, count)
+}
+
+func (s *Service) recordQuote(ctx context.Context, tx *sql.Tx, owner string, pricing snapshot, count int) (int, any, error) {
+	lines, total, err := priceTrip(ctx, tx, pricing.TripID, count)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -302,14 +349,19 @@ func (s *Service) createQuote(r *http.Request, tx *sql.Tx, owner string) (int, a
 	if err != nil {
 		return 0, nil, err
 	}
-	q := quote{snapshot: snapshot{tripID, revision, input.Travelers, email, now.Add(s.QuoteTTL), "IDR", total, lines}}
+	pricing.Expires, pricing.Currency, pricing.Total, pricing.Lines = now.Add(s.QuoteTTL), "IDR", total, lines
+	q := quote{snapshot: pricing}
 	raw, err := canonicalJSON(q.snapshot)
 	if err != nil {
 		return 0, nil, err
 	}
 	q.Digest = digest(raw)
 	err = tx.QueryRowContext(ctx, `INSERT INTO public.quotes(owner_id,trip_id,trip_revision,expires_at,digest,total_idr,snapshot)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, owner, tripID, revision, q.Expires, q.Digest, total, raw).Scan(&q.ID)
+		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, owner, q.TripID, q.Revision, q.Expires, q.Digest, total, raw).Scan(&q.ID)
+	if err == nil && q.ContactEmail == "" {
+		return 201, map[string]any{"id": q.ID, "tripId": q.TripID, "tripRevision": q.Revision, "expiresAt": q.Expires,
+			"currency": q.Currency, "totalIDR": q.Total, "lines": q.Lines}, nil
+	}
 	return 201, q, err
 }
 
@@ -326,6 +378,9 @@ func loadQuote(ctx context.Context, tx *sql.Tx, owner, id string) (quote, error)
 
 func (s *Service) getQuote(r *http.Request, tx *sql.Tx, owner string) (int, any, error) {
 	q, err := loadQuote(r.Context(), tx, owner, canonicalID(r.PathValue("id")))
+	if err == nil && q.ContactEmail == "" {
+		return 0, nil, sql.ErrNoRows
+	}
 	return 200, q, err
 }
 
@@ -349,6 +404,9 @@ func (s *Service) approve(r *http.Request, tx *sql.Tx, owner string) (int, any, 
 	q, err := loadQuote(ctx, tx, owner, canonicalID(r.PathValue("id")))
 	if err != nil {
 		return 0, nil, err
+	}
+	if q.ContactEmail == "" {
+		return 0, nil, conflict("checkout_details_required")
 	}
 	if input.Digest != q.Digest {
 		return 0, nil, conflict("quote_changed")

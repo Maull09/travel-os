@@ -1,4 +1,4 @@
-.PHONY: dev migrate seed test lint test-integration test-identity test-catalog test-trip test-commerce test-temporal build smoke down
+.PHONY: dev migrate seed test lint test-integration test-identity test-catalog test-activities test-trip test-commerce test-temporal test-planner eval-planner build smoke down
 
 dev:
 	docker compose up --build -d
@@ -28,6 +28,9 @@ test-identity:
 test-catalog: seed test-identity
 	node tests/integration/catalog.mjs
 
+test-activities:
+	node tests/integration/activities.mjs draft checkout
+
 test-trip: test-catalog
 	node tests/integration/trips.mjs prepare
 	docker compose run --rm migrate -f /workspace/tests/integration/partner-trip-fixtures.sql
@@ -38,6 +41,15 @@ test-commerce:
 
 test-temporal:
 	docker compose -p travelos-temporal-test -f compose.yaml -f compose.temporal.yaml run --rm --build commerce-test
+
+eval-planner:
+	docker compose run --rm --no-deps planner python -m unittest test_workflow
+	docker compose run --rm --no-deps planner python evaluate.py
+
+test-planner:
+	node tests/integration/planner.mjs combined
+	docker compose stop planner
+	@trap 'docker compose up -d planner' EXIT; node tests/integration/planner.mjs outage
 
 build:
 	cd services/core && go build -o ../../.cache/build/ ./...
